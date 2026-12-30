@@ -1,0 +1,7 @@
+#actualizar los permisos dentro del docker
+
+chmod -R 775 storage bootstrap/cache
+chown -R www-data:www-data storage bootstrap/cache
+
+#generar los registro de oauth  
+php artisan passport:instal
