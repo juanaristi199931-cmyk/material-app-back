@@ -62,6 +62,8 @@ class Ticket extends Model
         'material_weight_settled',
         'material_apply_conversion_factor',
         'material_weight_royalties',
+        'freight_settlement_rate',
+        'material_settlement_rate',
         'ticketmovid',
         'consecutive',
         'created_at',

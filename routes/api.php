@@ -14,6 +14,7 @@ use App\Http\Controllers\{
     AdjustmentController,
     RateController,
     RateBulkController,
+    RateApprovalController,
     TicketController,
     ProductionController,
     SynchronizationController,
@@ -126,6 +127,12 @@ Route::group(['middleware' => 'auth:api' , "prefix" => "/rate"], function () {
     Route::put('/update/{id}', [RateController::class, 'update'])->middleware('can:rate.update')->name('rate.update');
     Route::delete('/delete/{id}', [RateController::class, 'delete'])->middleware('can:rate.delete')->name('rate.delete');
     Route::get('/get/{id}', [RateController::class, 'get'])->middleware('can:rate.get')->name('rate.get');
+});
+
+Route::group(['middleware' => 'auth:api', "prefix" => "/rate"], function () {
+    Route::post('/approve', [RateApprovalController::class, 'approve'])->middleware('can:rate.approve')->name('rate.approve');
+    Route::put('/removeApproval/{id}', [RateApprovalController::class, 'remove'])->middleware('can:rate.removeApproval')->name('rate.removeApproval');
+    Route::get('/history/{id}', [RateApprovalController::class, 'history'])->middleware('can:rate.get')->name('rate.history');
 });
 
 Route::group(['middleware' => ['auth:api', 'can:rateBulk.create'], "prefix" => "/rateBulk"], function () {

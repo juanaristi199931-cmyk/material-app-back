@@ -3,9 +3,11 @@
     use App\Services\Interfaces\RateServiceInterface;
     use Symfony\Component\HttpFoundation\Response;
     use App\Models\Rate;
+    use App\Support\RuleException;
     use App\Validator\RateValidator;
     use App\Traits\Commons;
     use App\Traits\Generals;
+    use Illuminate\Support\Facades\Auth;
     use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log as FacadesLog;
 
@@ -49,7 +51,20 @@ use Illuminate\Support\Facades\Log as FacadesLog;
                         END) as destinyYard'
                     ),
                     DB::Raw('COALESCE(m.name, "TODOS") as material'),
-                    DB::Raw("DATE_FORMAT(r.created_at, '%d/%m/%Y') as creationDate")
+                    DB::Raw("DATE_FORMAT(r.created_at, '%d/%m/%Y') as creationDate"),
+                    'tcc.name as conveyorCompany',
+                    DB::Raw('FORMAT(r.material_price, 2) as materialPrice'),
+                    DB::Raw('FORMAT(r.freight_price, 2) as freightPrice'),
+                    DB::Raw('FORMAT(r.total_price, 2) as totalPrice'),
+                    'r.status',
+                    DB::Raw('(r.final_date IS NULL OR r.final_date >= CURDATE()) as inForce'),
+                    'uc.name as createdBy',
+                    'ua.name as approvedBy',
+                    DB::Raw("DATE_FORMAT(r.approved_at, '%d/%m/%Y %H:%i') as approvedAt"),
+                    // Quien la creó o la editó no la puede aprobar.
+                    DB::Raw('EXISTS (SELECT 1 FROM rate_histories as e WHERE e.rate = r.id AND e.action IN ("C", "U") AND e.user = ' . (int) Auth::id() . ') as own'),
+                    // Cambia con cada movimiento: así no se aprueba algo distinto de lo que se vio.
+                    DB::Raw('COALESCE((SELECT MAX(h.id) FROM rate_histories as h WHERE h.rate = r.id), 0) as version')
                 )
                 ->leftJoin('yards as oy', 'r.origin_yard', '=', 'oy.id')
                 ->leftJoin('yards as dy', 'r.destiny_yard', '=', 'dy.id')
@@ -57,6 +72,8 @@ use Illuminate\Support\Facades\Log as FacadesLog;
                 ->leftJoin('thirds as tc', 'r.customer', '=', 'tc.id')
                 ->leftJoin('thirds as tcc', 'r.conveyor_company', '=', 'tcc.id')
                 ->leftJoin('materials as m', 'r.material', '=', 'm.id')
+                ->leftJoin('users as uc', 'r.created_by', '=', 'uc.id')
+                ->leftJoin('users as ua', 'r.approved_by', '=', 'ua.id')
                 ->orderBy('r.created_at', 'desc')
                 ->get();
 
@@ -96,7 +113,7 @@ use Illuminate\Support\Facades\Log as FacadesLog;
                     ], Response::HTTP_BAD_REQUEST);
                 }
                 $rate = array_merge($filled, $rate);
-                $this->rate::create([
+                DB::transaction(fn () => $this->rate::create([
                     'movement' => $rate['movement'],
                     'origin_yard' => $rate['originYard'],
                     'destiny_yard' => $rate['destinyYard'],
@@ -111,12 +128,12 @@ use Illuminate\Support\Facades\Log as FacadesLog;
                     'total_price' => $rate['totalPrice'],
                     'observation' => $rate['observation'],
                     'round_trip' => !empty($rate['roundTrip']) ? $rate['roundTrip'] : 0
-                ]);
+                ]));
                 return response()->json([
                     'message' => [
                         [
                             'text' => 'Tarifa registrada con éxito',
-                            'detail' => null
+                            'detail' => 'Queda pendiente de aprobación'
                         ]
                     ]
                 ], Response::HTTP_OK);
@@ -141,31 +158,36 @@ use Illuminate\Support\Facades\Log as FacadesLog;
                         'message' => $validation['message']
                     ], Response::HTTP_BAD_REQUEST);
                 }
-                $sql = $this->rate::find($id);
                 $rate = array_merge($filled, $rate);
-                $sql->movement = $rate['movement'];
-                $sql->origin_yard = $rate['originYard'];
-                $sql->destiny_yard = $rate['destinyYard'];
-                $sql->supplier = $rate['supplier'];
-                $sql->customer = $rate['customer'];
-                $sql->start_date = $rate['startDate'];
-                $sql->final_date = $rate['finalDate'];
-                $sql->material = $rate['material'];
-                $sql->conveyor_company = $rate['conveyorCompany'];
-                $sql->material_price = $rate['materialPrice'];
-                $sql->freight_price = $rate['freightPrice'];
-                $sql->total_price = $rate['totalPrice'];
-                $sql->observation = $rate['observation'];
-                $sql->round_trip = empty($rate['roundTrip']) ? 0 : $rate['roundTrip'];
-                $sql->save();
+                DB::transaction(function () use ($rate, $id) {
+                    // Se bloquea para que nadie la apruebe mientras se está cambiando.
+                    $sql = $this->rate::lockForUpdate()->findOrFail($id);
+                    $sql->movement = $rate['movement'];
+                    $sql->origin_yard = $rate['originYard'];
+                    $sql->destiny_yard = $rate['destinyYard'];
+                    $sql->supplier = $rate['supplier'];
+                    $sql->customer = $rate['customer'];
+                    $sql->start_date = $rate['startDate'];
+                    $sql->final_date = $rate['finalDate'];
+                    $sql->material = $rate['material'];
+                    $sql->conveyor_company = $rate['conveyorCompany'];
+                    $sql->material_price = $rate['materialPrice'];
+                    $sql->freight_price = $rate['freightPrice'];
+                    $sql->total_price = $rate['totalPrice'];
+                    $sql->observation = $rate['observation'];
+                    $sql->round_trip = empty($rate['roundTrip']) ? 0 : $rate['roundTrip'];
+                    $sql->save();
+                });
                 return response()->json([
                     'message' => [
                         [
                             'text' => 'Tarifa actualizada con éxito',
-                            'detail' => null
+                            'detail' => 'Queda pendiente de aprobación'
                         ]
                     ]
                 ], Response::HTTP_OK);
+            } catch (RuleException $e) {
+                return $e->toResponse();
             } catch (\Throwable $e) {
                 return response()->json([
                     'message' => [
@@ -180,9 +202,8 @@ use Illuminate\Support\Facades\Log as FacadesLog;
 
         function delete(int $id){   
             try {
-                $sql = $this->rate::find($id);
-                if(!empty($sql)) {
-                    $sql->delete();
+                $deleted = DB::transaction(fn () => $this->rate::lockForUpdate()->find($id)?->delete());
+                if($deleted) {
                     return response()->json([
                         'message' => [
                             [
@@ -201,6 +222,8 @@ use Illuminate\Support\Facades\Log as FacadesLog;
                         ]
                     ], Response::HTTP_NOT_FOUND);
                 }
+            } catch (RuleException $e) {
+                return $e->toResponse();
             } catch (\Throwable $e) {
                 if ($e->getCode() !== "23000") {
                     return response()->json([

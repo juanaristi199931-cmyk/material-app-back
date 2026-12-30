@@ -18,6 +18,7 @@ class DatabaseSeeder extends Seeder
             RoleSeeder::class,
             PlantSeeder::class,
             RateBulkSeeder::class,
+            RateApprovalSeeder::class,
             YardAccessSeeder::class,
         ]);
     }

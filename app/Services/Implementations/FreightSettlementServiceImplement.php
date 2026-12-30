@@ -1,17 +1,21 @@
 <?php
     namespace App\Services\Implementations;
     use App\Services\Interfaces\FreightSettlementServiceInterface;
+    use App\Support\RuleException;
+    use App\Support\SettlementAmounts;
     use App\Support\YardAccess;
     use Symfony\Component\HttpFoundation\Response;
     use App\Validator\SettlementAditionalInformationValidator;
     use App\Models\{ Ticket, Settlement, Movement };
-    use App\Traits\{ Commons, Settlements };
+    use App\Traits\{ Commons, RatedSettlements, Settlements };
     use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
     class FreightSettlementServiceImplement implements FreightSettlementServiceInterface {
 
-        use Commons, Settlements;
+        use Commons, RatedSettlements, Settlements;
+
+        private const KIND = 'freight';
 
         private $ticket;
         private $settlement;
@@ -73,164 +77,7 @@ use Illuminate\Support\Facades\Log;
 
         function getTickets(string $startDate, string $finalDate, int $conveyorCompany){
             try {
-                $transferTickets = $this->ticket::from('tickets as t1')
-                ->select(
-                    't1.id as id',
-                    DB::raw('"TRASLADO" as typeName'),
-                    DB::raw('"T" as type'),
-                    DB::raw('DATE_FORMAT(t1.date, "%d/%m/%Y") as date'),
-                    't1.referral_number as referralNumber',
-                    't2.receipt_number as receiptNumber',
-                    'm.name as material',
-                    'tcc.name as conveyorCompany',
-                    'oy.name as originYard',
-                    'dy.name as destinyYard',
-                    DB::raw('IF(m.unit = "U", 1, FORMAT(t1.net_weight, 2)) as netWeight'),
-                    DB::raw('IF(m.unit = "U", 0, t2.net_weight) as auxNetWeight'),
-                    DB::raw('FORMAT(COALESCE(r.freight_price, 0), 2) as freightPrice'),
-                    'm.unit as materialUnit',
-                    DB::raw('IF(t1.round_trip = 0, t2.round_trip, t1.round_trip) as roundTrip'),
-                    DB::raw('FORMAT(COALESCE(r.freight_price, 0) * IF(m.unit = "U", 1, t1.net_weight), 2) as netPrice')
-                )
-                ->join('tickets as t2', function($join) {
-                    $join->on('t1.referral_number', 't2.referral_number')
-                        ->where('t2.type', 'R');
-                })
-                ->join('thirds as tcc', 't1.conveyor_company', 'tcc.id')
-                ->join('materials as m', 't1.material', 'm.id')
-                ->join('yards as oy', 't1.origin_yard', 'oy.id')
-                ->join('yards as dy', 't1.destiny_yard', 'dy.id')
-                ->leftJoin('rates as r', function($join) {
-                    $join->on('t1.type', DB::raw('IF(r.movement = "T", "D", "")'));
-                    $join->on('t1.origin_yard', 'r.origin_yard');
-                    $join->on('t1.destiny_yard', 'r.destiny_yard');
-                    $join->whereRaw('(t1.material = r.material OR r.material IS NULL)');
-                    $join->whereRaw('(t1.conveyor_company = r.conveyor_company OR r.conveyor_company IS NULL)');
-                    $join->on(DB::Raw('IF(t1.round_trip = 0, t2.round_trip, t1.round_trip)'), 'r.round_trip');
-                    $join->on('t1.date', '>=', 'r.start_date');
-                    $join->whereRaw('t1.date <= COALESCE(r.final_date, CURDATE())');
-                    $join->whereRaw('r.id = (
-                        SELECT r2.id 
-                        FROM rates as r2 
-                        WHERE t1.type = IF(r2.movement = "T", "D", "") 
-                        AND t1.origin_yard = r2.origin_yard 
-                        AND t1.destiny_yard = r2.destiny_yard 
-                        AND (t1.material = r2.material OR r2.material IS NULL)
-                        AND (t1.conveyor_company = r2.conveyor_company OR r2.conveyor_company IS NULL)
-                        AND IF(t1.round_trip = 0, t2.round_trip, t1.round_trip) = r2.round_trip 
-                        AND t1.date >= r2.start_date 
-                        AND t1.date <= COALESCE(r2.final_date, CURDATE())
-                        ORDER BY
-                            r2.start_date DESC, 
-                            (r2.conveyor_company IS NOT NULL) DESC,
-                            (r2.material IS NOT NULL) DESC,
-                            COALESCE(r2.final_date, CURDATE()) ASC,
-                            r2.id DESC
-                        LIMIT 1
-                    )');
-                })
-                ->where('t1.type', 'D')
-                ->whereNull('t1.freight_settlement')
-                ->where('t1.conveyor_company', $conveyorCompany)
-                ->whereBetween('t1.date', [$startDate, $finalDate]);
-                
-                $saleTickets = $this->ticket::from('tickets as t')
-                ->select(
-                    't.id as t',
-                    DB::raw('"VENTA" as typeName'),
-                    DB::raw('"V" as type'),
-                    DB::raw('DATE_FORMAT(t.date, "%d/%m/%Y") as date'),
-                    't.referral_number as referralNumber',
-                    't.receipt_number as receiptNumber',
-                    'm.name as material',
-                    'tcc.name as conveyorCompany',
-                    'oy.name as originYard',
-                    'tc.name as destinyYard',
-                    DB::raw('IF(m.unit = "U", 1, FORMAT(t.net_weight, 2)) as netWeight'),
-                    DB::raw('0 as auxNetWeight'),
-                    DB::raw('FORMAT(COALESCE(r.freight_price, 0), 2) as freightPrice'),
-                    'm.unit as materialUnit',
-                    DB::raw('0 as roundTrip'),
-                    DB::raw('FORMAT(COALESCE(r.freight_price, 0) * IF(m.unit = "U", 1, t.net_weight), 2) as netPrice')
-                )
-                ->join('thirds as tcc', 't.conveyor_company', 'tcc.id')
-                ->join('thirds as tc', 't.customer', 'tc.id')
-                ->join('materials as m', 't.material', 'm.id')
-                ->join('yards as oy', 't.origin_yard', 'oy.id')
-                ->leftjoin('rates as r', function($join) {
-                    $join->on('t.type', 'r.movement');
-                    $join->on('t.origin_yard', 'r.origin_yard');
-                    $join->on('t.customer', 'r.customer');
-                    $join->on('t.date', '>=', 'r.start_date');
-                    $join->whereRaw('t.date <= COALESCE(r.final_date, CURDATE())');
-                    $join->whereRaw('r.id = (
-                        SELECT r2.id 
-                        FROM rates as r2 
-                        WHERE r2.movement = t.type 
-                        AND r2.origin_yard = t.origin_yard 
-                        AND r2.customer = t.customer 
-                        AND t.date >= r2.start_date 
-                        AND t.date <= COALESCE(r2.final_date, CURDATE())
-                        ORDER BY r2.start_date DESC, COALESCE(r2.final_date, CURDATE()) ASC
-                        LIMIT 1
-                    )');
-                })
-                ->where('t.type', 'V')
-                ->whereNull('t.freight_settlement')
-                ->where('t.conveyor_company', '=', $conveyorCompany)
-                ->whereBetween('t.date', [$startDate, $finalDate]);
-
-                $purchaseTickets = $this->ticket::from('tickets as t')
-                ->select(
-                    't.id as t',
-                    DB::raw('"COMPRA" as typeName'),
-                    DB::raw('"C" as type'),
-                    DB::raw('DATE_FORMAT(t.date, "%d/%m/%Y") as date'),
-                    't.referral_number as referralNumber',
-                    't.receipt_number as receiptNumber',
-                    'm.name as material',
-                    'tcc.name as conveyorCompany',
-                    'ts.name as originYard',
-                    'dy.name as destinyYard',
-                    DB::raw('IF(m.unit = "U", 1, FORMAT(t.net_weight, 2)) as netWeight'), 
-                    DB::raw('0 as auxNetWeight'),
-                    DB::raw('FORMAT(COALESCE(r.freight_price, 0), 2) as freightPrice'),
-                    'm.unit as materialUnit', 
-                    DB::raw('0 as roundTrip'),
-                    DB::raw('FORMAT(COALESCE(r.freight_price, 0) * IF(m.unit = "U", 1, t.net_weight), 2) as netPrice')
-                )
-                ->join('thirds as tcc', 't.conveyor_company', 'tcc.id')
-                ->join('thirds as ts', 't.supplier', 'ts.id')
-                ->join('materials as m', 't.material', 'm.id')
-                ->join('yards as dy', 't.destiny_yard', 'dy.id')
-                ->leftjoin('rates as r', function($join) {
-                    $join->on('t.type', 'r.movement');
-                    $join->on('t.destiny_yard', 'r.destiny_yard');
-                    $join->on('t.supplier', 'r.supplier');
-                    $join->on('t.date', '>=', 'r.start_date');
-                    $join->whereRaw('t.date <= COALESCE(r.final_date, CURDATE())');
-                    $join->whereRaw('r.id = (
-                        SELECT r2.id 
-                        FROM rates as r2 
-                        WHERE r2.movement = t.type 
-                        AND r2.destiny_yard = t.destiny_yard 
-                        AND r2.supplier = t.supplier 
-                        AND t.date >= r2.start_date 
-                        AND t.date <= COALESCE(r2.final_date, CURDATE())
-                        ORDER BY r2.start_date DESC, COALESCE(r2.final_date, CURDATE()) ASC
-                        LIMIT 1
-                    )');
-                })
-                ->where('t.type', 'C')
-                ->whereNull('t.freight_settlement')
-                ->where('t.conveyor_company', '=', $conveyorCompany)
-                ->whereBetween('t.date', [$startDate, $finalDate]);
-
-                $tickets = $transferTickets
-                    ->union($saleTickets)
-                    ->union($purchaseTickets)
-                    ->orderBy('date', 'ASC')
-                    ->get();
+                $tickets = $this->pendingTickets($conveyorCompany, fn ($query, $ticket) => $query->whereBetween("$ticket.date", [$startDate, $finalDate]));
                 
                 if (count($tickets) > 0) {
 
@@ -276,100 +123,217 @@ use Illuminate\Support\Facades\Log;
             }
         }
 
+        /** Viajes sin liquidar de una transportadora, con la tarifa aprobada más reciente. $limit recibe la consulta y el alias del tiquete. */
+        private function pendingTickets(int $conveyorCompany, \Closure $limit) {
+            $transferTickets = $this->ticket::from('tickets as t1')
+            ->select(
+                't1.id as id',
+                DB::raw('"TRASLADO" as typeName'),
+                DB::raw('"T" as type'),
+                DB::raw('DATE_FORMAT(t1.date, "%d/%m/%Y") as date'),
+                't1.referral_number as referralNumber',
+                't2.receipt_number as receiptNumber',
+                'm.name as material',
+                'tcc.name as conveyorCompany',
+                'oy.name as originYard',
+                'dy.name as destinyYard',
+                DB::raw('IF(m.unit = "U", 1, FORMAT(t1.net_weight, 2)) as netWeight'),
+                DB::raw('IF(m.unit = "U", 0, t2.net_weight) as auxNetWeight'),
+                DB::raw('FORMAT(COALESCE(r.freight_price, 0), 2) as freightPrice'),
+                'm.unit as materialUnit',
+                DB::raw('IF(t1.round_trip = 0, t2.round_trip, t1.round_trip) as roundTrip'),
+                DB::raw('FORMAT(CAST(COALESCE(r.freight_price, 0) AS DECIMAL(15,2)) * CAST(IF(m.unit = "U", 1, t1.net_weight) AS DECIMAL(15,2)), 2) as netPrice'),
+                'r.id as rateId',
+                DB::raw($this->rateErrorSql('r.freight_price'))
+            )
+            ->join('tickets as t2', function($join) {
+                $join->on('t1.referral_number', 't2.referral_number')
+                    ->where('t2.type', 'R');
+            })
+            ->join('thirds as tcc', 't1.conveyor_company', 'tcc.id')
+            ->join('materials as m', 't1.material', 'm.id')
+            ->join('yards as oy', 't1.origin_yard', 'oy.id')
+            ->join('yards as dy', 't1.destiny_yard', 'dy.id')
+            ->leftJoin('rates as r', function($join) {
+                $join->on('t1.type', DB::raw('IF(r.movement = "T", "D", "")'));
+                $join->on('t1.origin_yard', 'r.origin_yard');
+                $join->on('t1.destiny_yard', 'r.destiny_yard');
+                $join->whereRaw('(t1.material = r.material OR r.material IS NULL)');
+                $join->whereRaw('(t1.conveyor_company = r.conveyor_company OR r.conveyor_company IS NULL)');
+                $join->on(DB::Raw('IF(t1.round_trip = 0, t2.round_trip, t1.round_trip)'), 'r.round_trip');
+                $join->on('t1.date', '>=', 'r.start_date');
+                $join->whereRaw('t1.date <= COALESCE(r.final_date, CURDATE())');
+                $join->whereRaw('r.id = (
+                    SELECT r2.id 
+                    FROM rates as r2 
+                    WHERE r2.status = "A"
+                    AND t1.type = IF(r2.movement = "T", "D", "") 
+                    AND t1.origin_yard = r2.origin_yard 
+                    AND t1.destiny_yard = r2.destiny_yard 
+                    AND (t1.material = r2.material OR r2.material IS NULL)
+                    AND (t1.conveyor_company = r2.conveyor_company OR r2.conveyor_company IS NULL)
+                    AND IF(t1.round_trip = 0, t2.round_trip, t1.round_trip) = r2.round_trip 
+                    AND t1.date >= r2.start_date 
+                    AND t1.date <= COALESCE(r2.final_date, CURDATE())
+                    ORDER BY
+                        r2.start_date DESC, 
+                        (r2.conveyor_company IS NOT NULL) DESC,
+                        (r2.material IS NOT NULL) DESC,
+                        COALESCE(r2.final_date, CURDATE()) ASC,
+                        r2.id DESC
+                    LIMIT 1
+                )');
+            })
+            ->where('t1.type', 'D')
+            ->whereNull('t1.freight_settlement')
+            ->where('t1.conveyor_company', $conveyorCompany)
+            ->tap(fn ($query) => $limit($query, 't1'));
+            
+            $saleTickets = $this->ticket::from('tickets as t')
+            ->select(
+                't.id as t',
+                DB::raw('"VENTA" as typeName'),
+                DB::raw('"V" as type'),
+                DB::raw('DATE_FORMAT(t.date, "%d/%m/%Y") as date'),
+                't.referral_number as referralNumber',
+                't.receipt_number as receiptNumber',
+                'm.name as material',
+                'tcc.name as conveyorCompany',
+                'oy.name as originYard',
+                'tc.name as destinyYard',
+                DB::raw('IF(m.unit = "U", 1, FORMAT(t.net_weight, 2)) as netWeight'),
+                DB::raw('0 as auxNetWeight'),
+                DB::raw('FORMAT(COALESCE(r.freight_price, 0), 2) as freightPrice'),
+                'm.unit as materialUnit',
+                DB::raw('0 as roundTrip'),
+                DB::raw('FORMAT(CAST(COALESCE(r.freight_price, 0) AS DECIMAL(15,2)) * CAST(IF(m.unit = "U", 1, t.net_weight) AS DECIMAL(15,2)), 2) as netPrice'),
+                'r.id as rateId',
+                DB::raw($this->rateErrorSql('r.freight_price'))
+            )
+            ->join('thirds as tcc', 't.conveyor_company', 'tcc.id')
+            ->join('thirds as tc', 't.customer', 'tc.id')
+            ->join('materials as m', 't.material', 'm.id')
+            ->join('yards as oy', 't.origin_yard', 'oy.id')
+            ->leftjoin('rates as r', function($join) {
+                $join->on('t.type', 'r.movement');
+                $join->on('t.origin_yard', 'r.origin_yard');
+                $join->on('t.customer', 'r.customer');
+                $join->on('t.date', '>=', 'r.start_date');
+                $join->whereRaw('t.date <= COALESCE(r.final_date, CURDATE())');
+                $join->whereRaw('r.id = (
+                    SELECT r2.id 
+                    FROM rates as r2 
+                    WHERE r2.status = "A"
+                    AND r2.movement = t.type 
+                    AND r2.material = t.material
+                    AND r2.origin_yard = t.origin_yard 
+                    AND r2.customer = t.customer 
+                    AND t.date >= r2.start_date 
+                    AND t.date <= COALESCE(r2.final_date, CURDATE())
+                    ORDER BY r2.start_date DESC, COALESCE(r2.final_date, CURDATE()) ASC, r2.id DESC
+                    LIMIT 1
+                )');
+            })
+            ->where('t.type', 'V')
+            ->whereNull('t.freight_settlement')
+            ->where('t.conveyor_company', '=', $conveyorCompany)
+            ->tap(fn ($query) => $limit($query, 't'));
+
+            $purchaseTickets = $this->ticket::from('tickets as t')
+            ->select(
+                't.id as t',
+                DB::raw('"COMPRA" as typeName'),
+                DB::raw('"C" as type'),
+                DB::raw('DATE_FORMAT(t.date, "%d/%m/%Y") as date'),
+                't.referral_number as referralNumber',
+                't.receipt_number as receiptNumber',
+                'm.name as material',
+                'tcc.name as conveyorCompany',
+                'ts.name as originYard',
+                'dy.name as destinyYard',
+                DB::raw('IF(m.unit = "U", 1, FORMAT(t.net_weight, 2)) as netWeight'), 
+                DB::raw('0 as auxNetWeight'),
+                DB::raw('FORMAT(COALESCE(r.freight_price, 0), 2) as freightPrice'),
+                'm.unit as materialUnit', 
+                DB::raw('0 as roundTrip'),
+                DB::raw('FORMAT(CAST(COALESCE(r.freight_price, 0) AS DECIMAL(15,2)) * CAST(IF(m.unit = "U", 1, t.net_weight) AS DECIMAL(15,2)), 2) as netPrice'),
+                'r.id as rateId',
+                DB::raw($this->rateErrorSql('r.freight_price'))
+            )
+            ->join('thirds as tcc', 't.conveyor_company', 'tcc.id')
+            ->join('thirds as ts', 't.supplier', 'ts.id')
+            ->join('materials as m', 't.material', 'm.id')
+            ->join('yards as dy', 't.destiny_yard', 'dy.id')
+            ->leftjoin('rates as r', function($join) {
+                $join->on('t.type', 'r.movement');
+                $join->on('t.destiny_yard', 'r.destiny_yard');
+                $join->on('t.supplier', 'r.supplier');
+                $join->on('t.date', '>=', 'r.start_date');
+                $join->whereRaw('t.date <= COALESCE(r.final_date, CURDATE())');
+                $join->whereRaw('r.id = (
+                    SELECT r2.id 
+                    FROM rates as r2 
+                    WHERE r2.status = "A"
+                    AND r2.movement = t.type 
+                    AND r2.material = t.material
+                    AND r2.destiny_yard = t.destiny_yard 
+                    AND r2.supplier = t.supplier 
+                    AND t.date >= r2.start_date 
+                    AND t.date <= COALESCE(r2.final_date, CURDATE())
+                    ORDER BY r2.start_date DESC, COALESCE(r2.final_date, CURDATE()) ASC, r2.id DESC
+                    LIMIT 1
+                )');
+            })
+            ->where('t.type', 'C')
+            ->whereNull('t.freight_settlement')
+            ->where('t.conveyor_company', '=', $conveyorCompany)
+            ->tap(fn ($query) => $limit($query, 't'));
+
+            return $transferTickets
+                ->union($saleTickets)
+                ->union($purchaseTickets)
+                ->orderBy('date', 'ASC')
+                ->get();
+        }
+
         function settle(array $data) {
             try {
-                $tickets = $data['tickets'];
-                $ticketIds = array_column($tickets, 'id');
+                $trips = $this->sentTrips($data);
+                $ticketIds = $trips->keys()->all();
                 if (!app(YardAccess::class)->seesTickets($ticketIds)) {
                     return app(YardAccess::class)->denied('No se realizó la liquidación', 'No tiene asignado ese patio');
                 }
-                $settleds = $this->ticket::select('id')
-                    ->whereNotNull('freight_settlement')
-                    ->whereIn('id', $ticketIds)
-                    ->get();
-                $settlementToPrint = [];
-                if(count($settleds) === 0) {
-                    DB::transaction(function () use ($data, $tickets, $ticketIds, &$settlementToPrint) {
-                        $searchConsecutive = $this->settlement::withoutGlobalScopes()->select(DB::Raw('MAX(CAST(consecutive AS UNSIGNED)) as consecutive'))
-                            ->get()
-                            ->first();             
-                        $consecutive = $searchConsecutive->consecutive;
-                        $consecutive = str_pad(((!empty($consecutive) ? $consecutive : 0) + 1), 10, "0", STR_PAD_LEFT);
-                        $date = date('Y-m-d');
-                        $settlement = $this->settlement::create([
-                            'type' => $data['type'],
-                            'date' => $date,
-                            'third' => $data['third'],
-                            'subtotal_amount' => $data['weightSubtotal'],
-                            'subtotal_settlement' => $data['settledSubtotal'],
-                            'iva_percentage' => $data['IVAPercentage'],
-                            'iva_subtotal' => $data['IVASubtotal'],
-                            'retentions_percentage' => $data['retentionPercentage'],
-                            'retentions' => $data['retention'],
-                            'ica_retentions_percentage' => $data['ICARetentionsPercentage'],
-                            'ica_retentions' => $data['ICARetentions'],
-                            'total_settle' => $data['totalSettled'],
-                            'start_date' => $data['startDate'],
-                            'final_date' => $data['finalDate'],
-                            'observation' => $data['observation'],
-                            'consecutive' => $consecutive
-                        ]);
-                        $settlementId = $settlement->id;
-                        $ticketsToUpdate = $this->ticket::whereIn('id', $ticketIds)
-                            ->get()
-                            ->toArray();
-                        
-                        foreach ($ticketsToUpdate as $index => $ticket) {
-                            $key = array_search($ticket['id'], array_column($tickets, 'id'));
-                            if($key !== false) {
-                                $ticketsToUpdate[$index]['freight_settlement'] = $settlementId;
-                                $ticketsToUpdate[$index]['freight_settlement_iva_percentage'] = $data['IVAPercentage'];
-                                $ticketsToUpdate[$index]['freight_settlement_retention_percentage'] = $data['retentionPercentage'];
-                                $ticketsToUpdate[$index]['freight_settlement_ica_retention_percentage'] = $data['ICARetentionsPercentage'];
-                                $ticketsToUpdate[$index]['freight_settlement_unit_value'] = $tickets[$key]['unitValue'];
-                                $ticketsToUpdate[$index]['freight_settlement_net_value'] = $tickets[$key]['netValue'];
-                                $ticketsToUpdate[$index]['freight_settle_receipt_weight'] = $tickets[$key]['settleReceiptWeight'];
-                                $ticketsToUpdate[$index]['freight_weight_settled'] = $tickets[$key]['weightSettled'];
-                                $ticketsToUpdate[$index]['created_at'] = null;
-                                $ticketsToUpdate[$index]['updated_at'] = null;
-                            }
-                        }
-                        $this->ticket::upsert($ticketsToUpdate,
-                            ['id'], [
-                                'freight_settlement',
-                                'freight_settlement_iva_percentage',
-                                'freight_settlement_retention_percentage',
-                                'freight_settlement_ica_retention_percentage',
-                                'freight_settlement_unit_value',
-                                'freight_settlement_net_value',
-                                'freight_settle_receipt_weight',
-                                'freight_weight_settled'
-                            ]
-                        );
+                $settlementId = DB::transaction(function () use ($data, $trips, $ticketIds) {
+                    $this->ticket::whereIn('id', $ticketIds)->orderBy('id')->lockForUpdate()->pluck('id');
+                    $lines = $this->ratedLines($trips, $this->pendingTickets((int) $data['third'], fn ($query, $ticket) => $query->whereIn("$ticket.id", $ticketIds))->keyBy('id'));
+                    $totals = SettlementAmounts::totals($lines, $data);
+                    SettlementAmounts::mustMatch($data['totalSettled'] ?? null, $totals['total']);
 
-                        $settlementToPrint = $this->getSettlementToPrint($settlementId);
-                    });
-                    return response()->json([
-                        'data' => $settlementToPrint,
-                        'message' => [
-                            [
-                                'text' => 'Liquidación finalizada con éxito',
-                                'detail' => null
-                            ]
+                    $consecutive = $this->settlement::withoutGlobalScopes()->selectRaw('MAX(CAST(consecutive AS UNSIGNED)) as consecutive')->value('consecutive');
+                    $settlement = $this->settlement::create($this->settlementValues($totals, $data) + [
+                        'type' => 'F',
+                        'date' => date('Y-m-d'),
+                        'third' => $data['third'],
+                        'start_date' => $data['startDate'],
+                        'final_date' => $data['finalDate'],
+                        'consecutive' => str_pad(($consecutive ?: 0) + 1, 10, '0', STR_PAD_LEFT),
+                    ]);
+                    $this->saveLines($lines, $totals, $settlement->id);
+                    return $settlement->id;
+                });
+                return response()->json([
+                    'data' => $this->getSettlementToPrint($settlementId),
+                    'message' => [
+                        [
+                            'text' => 'Liquidación finalizada con éxito',
+                            'detail' => null
                         ]
-                    ], Response::HTTP_OK);
-                } else {
-                    return response()->json([
-                        'message' => [
-                            [
-                                'text' => 'La liquidación no se ha logrado completar',
-                                'detail' => 'Uno o varios de los tiquetes que intenta liquidar ya cuentan con una liquidación de material'
-                            ]
-                        ]
-                    ], Response::HTTP_INTERNAL_SERVER_ERROR);
-                }
+                    ]
+                ], Response::HTTP_OK);
+            } catch (RuleException $e) {
+                return $e->toResponse();
             } catch (\Throwable $e) {
-                Log::info($e->getMessage());
+                report($e);
                 return response()->json([
                     'message' => [
                         [
@@ -378,6 +342,41 @@ use Illuminate\Support\Facades\Log;
                         ]
                     ]
                 ], Response::HTTP_INTERNAL_SERVER_ERROR);
+            }
+        }
+
+        private function settlementValues(array $totals, array $data): array {
+            return [
+                'subtotal_amount' => $totals['weight'],
+                'subtotal_settlement' => $totals['subtotal'],
+                'iva_percentage' => $totals['iva'],
+                'iva_subtotal' => $totals['ivaValue'],
+                'retentions_percentage' => $totals['retention'],
+                'retentions' => $totals['retentionValue'],
+                'ica_retentions_percentage' => $totals['ica'],
+                'ica_retentions' => $totals['icaValue'],
+                'total_settle' => $totals['total'],
+                'observation' => $data['observation'] ?? null,
+            ];
+        }
+
+        /** Guarda los valores en cada tiquete. Con $settlementId los une a una liquidación nueva; sin él, solo los actualiza. */
+        private function saveLines(array $lines, array $totals, ?int $settlementId = null): void {
+            foreach ($lines as $id => $line) {
+                $values = [
+                    'freight_settlement_iva_percentage' => $totals['iva'],
+                    'freight_settlement_retention_percentage' => $totals['retention'],
+                    'freight_settlement_ica_retention_percentage' => $totals['ica'],
+                    'freight_settlement_unit_value' => $line['price'],
+                    'freight_settlement_net_value' => $line['net'],
+                    'freight_settle_receipt_weight' => (int) $line['receipt'],
+                    'freight_weight_settled' => $line['weight'],
+                ];
+                if ($settlementId !== null) {
+                    $values['freight_settlement'] = $settlementId;
+                    $values['freight_settlement_rate'] = $line['rate'];
+                }
+                $this->ticket::withoutGlobalScopes()->whereKey($id)->update($values);
             }
         }
 
@@ -588,10 +587,11 @@ use Illuminate\Support\Facades\Log;
                     DB::Raw('DATE_FORMAT(t1.date, "%d/%m/%Y") as date'),
                     DB::Raw('IF(t1.type = "V", tc.name,  dy.name) as destinyYard'),
                     DB::Raw('FORMAT(t1.freight_settlement_unit_value, 2) as freightPrice'),
+                    't1.freight_settlement_rate as rateId',
                     'm.name as material',
                     'm.unit as materialUnit',
                     DB::Raw('FORMAT(t1.freight_settlement_net_value, 2) as netPrice'),
-                    DB::Raw('FORMAT(t1.net_weight, 2) as netWeight'),
+                    DB::Raw('IF(m.unit = "U", 1, FORMAT(t1.net_weight, 2)) as netWeight'),
                     DB::Raw('IF(t1.type = "C", ts.name,  oy.name) as originYard'),
                     DB::Raw('FORMAT(IF(t1.type = "D", t2.net_weight, 0), 2) as originalAuxNetWeight'),
                     DB::Raw('IF(t1.type = "D", t2.receipt_number, COALESCE(t1.receipt_number, "")) as receiptNumber'),
@@ -679,63 +679,20 @@ use Illuminate\Support\Facades\Log;
                         ]
                     ], Response::HTTP_INTERNAL_SERVER_ERROR);
                 }
-                $tickets = $data['tickets'];
-                $ticketIds = array_column($tickets, 'id');
-                if (!app(YardAccess::class)->seesTickets($ticketIds)) {
+                $trips = $this->sentTrips($data);
+                if (!app(YardAccess::class)->seesTickets($trips->keys()->all())) {
                     return app(YardAccess::class)->denied('No se actualizó la liquidación', 'No tiene asignado ese patio');
                 }
-                $ticketsToUpdate = $this->ticket::whereIn('id', $ticketIds)
-                    ->get()
-                    ->toArray();
-                if(count($ticketsToUpdate) === 0) {
-                    return response()->json([
-                        'message' => [
-                            [
-                                'text' => 'No se ha podido actualizar la liquidación',
-                                'detail' => 'No se han proporcionado datos de tiquetes'
-                            ]
-                        ]
-                    ], Response::HTTP_INTERNAL_SERVER_ERROR);
-                }
-                $settlementToPrint = [];
-                $settlement->subtotal_amount = $data['weightSubtotal'];
-                $settlement->subtotal_settlement = $data['settledSubtotal'];
-                $settlement->iva_percentage = $data['IVAPercentage'];
-                $settlement->iva_subtotal = $data['IVASubtotal'];
-                $settlement->retentions_percentage = $data['retentionPercentage'];
-                $settlement->retentions = $data['retention'];
-                $settlement->ica_retentions_percentage = $data['ICARetentionsPercentage'];
-                $settlement->ica_retentions = $data['ICARetentions'];
-                $settlement->total_settle = $data['totalSettled'];
-                $settlement->observation = $data['observation'];
-                $settlement->updated_at = NOW();
-                foreach ($ticketsToUpdate as $index => $ticket) {
-                    $key = array_search($ticket['id'], array_column($tickets, 'id'));
-                    if($key !== false) {
-                        $ticketsToUpdate[$index]['freight_settlement_iva_percentage'] = $data['IVAPercentage'];
-                        $ticketsToUpdate[$index]['freight_settlement_retention_percentage'] = $data['retentionPercentage'];
-                        $ticketsToUpdate[$index]['freight_settlement_ica_retention_percentage'] = $data['ICARetentionsPercentage'];
-                        $ticketsToUpdate[$index]['freight_settlement_unit_value'] = $tickets[$key]['unitValue'];
-                        $ticketsToUpdate[$index]['freight_settlement_net_value'] = $tickets[$key]['netValue'];
-                        $ticketsToUpdate[$index]['freight_settle_receipt_weight'] = $tickets[$key]['settleReceiptWeight'];
-                        $ticketsToUpdate[$index]['freight_weight_settled'] = $tickets[$key]['weightSettled'];
-                        $ticketsToUpdate[$index]['updated_at'] = NOW();
+                DB::transaction(function () use ($data, $trips, $settlement, $id) {
+                    $lines = $this->settledLines($trips, $id);
+                    $totals = SettlementAmounts::totals($lines, $data);
+                    SettlementAmounts::mustMatch($data['totalSettled'] ?? null, $totals['total']);
+                    foreach ($this->settlementValues($totals, $data) as $column => $value) {
+                        $settlement->$column = $value;
                     }
-                }
-                DB::transaction(function () use($settlement, $ticketsToUpdate) {
+                    $settlement->updated_at = NOW();
                     $settlement->save();
-                    $this->ticket::upsert($ticketsToUpdate,
-                        ['id'], [
-                            'freight_settlement_iva_percentage',
-                            'freight_settlement_retention_percentage',
-                            'freight_settlement_ica_retention_percentage',
-                            'freight_settlement_unit_value',
-                            'freight_settlement_net_value',
-                            'freight_settle_receipt_weight',
-                            'freight_weight_settled',
-                            'updated_at',
-                        ]
-                    );
+                    $this->saveLines($lines, $totals);
                 });
                 $settlementToPrint = $this->getSettlementToPrint($id);
                 return response()->json([
@@ -747,7 +704,10 @@ use Illuminate\Support\Facades\Log;
                         ]
                     ]
                 ], Response::HTTP_OK);
+            } catch (RuleException $e) {
+                return $e->toResponse();
             } catch (\Throwable $e) {
+                report($e);
                 return response()->json([
                     'message' => [
                         [
@@ -776,6 +736,7 @@ use Illuminate\Support\Facades\Log;
                     $this->ticket::where('freight_settlement', $id)
                     ->update([
                         'freight_settlement' => null,
+                        'freight_settlement_rate' => null,
                         'freight_settlement_retention_percentage' => 0,
                         'freight_settlement_unit_value' => 0,
                         'freight_settlement_net_value' => 0,

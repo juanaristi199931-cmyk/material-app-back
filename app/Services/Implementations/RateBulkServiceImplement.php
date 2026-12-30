@@ -84,7 +84,7 @@
                         ]);
                     }
                 });
-                return $this->message($total === 1 ? 'Se guardó 1 tarifa' : "Se guardaron $total tarifas", null, Response::HTTP_OK, $errors);
+                return $this->message($total === 1 ? 'Se guardó 1 tarifa' : "Se guardaron $total tarifas", $total === 1 ? 'Queda pendiente de aprobación' : 'Quedan pendientes de aprobación', Response::HTTP_OK, $errors);
             } catch (\Throwable $e) {
                 report($e);
                 return $this->message('No se cargaron las tarifas', 'No se guardó ninguna. Si este problema persiste, contacte con un administrador.', Response::HTTP_INTERNAL_SERVER_ERROR);
@@ -166,7 +166,7 @@
                     'material' => $rate->material, 'conveyorCompany' => $rate->conveyor_company, 'roundTrip' => $rate->round_trip,
                 ]);
                 if (isset($seen[$key]) && !$errors[$seen[$key]]) {
-                    $errors[$seen[$key]][] = 'Ya existe una tarifa igual con esa fecha de inicio. Corríjala en Tarifas';
+                    $errors[$seen[$key]][] = 'Ya existe una tarifa igual con esa fecha de inicio. Corríjala en Tarifas o use otra fecha';
                 }
             }
             return $errors;

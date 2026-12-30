@@ -63,6 +63,7 @@
             if($settlementType === 'M') {
                 $materialSelect = [
                     DB::Raw('FORMAT(t1.material_settlement_unit_value, 2) as unitValue'),
+                    't1.material_settlement_rate as rateId',
                     't1.material_settle_receipt_weight as materialSettleReceiptWeight',
                     DB::Raw('FORMAT(t1.material_weight_settled, 2) as materialWeightSettled'),
                     DB::Raw('FORMAT(t1.material_settlement_net_value, 2) as materialSettlementNetValue'),
@@ -72,6 +73,7 @@
             } else {
                 $freightSelect = [
                     DB::Raw('FORMAT(t1.freight_settlement_unit_value, 2) as unitValue'),
+                    't1.freight_settlement_rate as rateId',
                     't1.freight_settle_receipt_weight as freightSettleReceiptWeight',
                     DB::Raw('FORMAT(t1.freight_weight_settled, 2) as freightWeightSettled'),
                     DB::Raw('FORMAT(t1.freight_settlement_net_value, 2) as freightSettlementNetValue'),
