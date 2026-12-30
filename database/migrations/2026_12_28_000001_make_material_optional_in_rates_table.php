@@ -13,7 +13,10 @@ return new class extends Migration
 
     public function down(): void
     {
-        // Falla si ya hay tarifas sin material: hay que asignarles uno antes de devolverse.
+        // Sin esta revisión, MySQL en modo no estricto dejaría el material en 0.
+        if ($count = DB::table('rates')->whereNull('material')->count()) {
+            throw new RuntimeException("No se devolvió la migración: hay $count tarifas sin material. Asígneles uno primero.");
+        }
         DB::statement('ALTER TABLE rates MODIFY material BIGINT UNSIGNED NOT NULL');
     }
 };

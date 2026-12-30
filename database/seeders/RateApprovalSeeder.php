@@ -26,7 +26,7 @@ class RateApprovalSeeder extends Seeder
         }
         // Solo la primera vez: así no se devuelve lo que un administrador cambió después.
         if ($created) {
-            Role::firstOrCreate(['name' => 'Aprobador de tarifas', 'guard_name' => 'api'])
+            Role::firstOrCreate(['name' => 'Aprobador de tarifas', 'guard_name' => 'api'], ['editable' => 1])
                 ->givePermissionTo(['rate.list', 'rate.get', 'rate.approve', 'rate.removeApproval']);
         }
         app(PermissionRegistrar::class)->forgetCachedPermissions();

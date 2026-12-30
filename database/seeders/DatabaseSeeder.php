@@ -20,6 +20,7 @@ class DatabaseSeeder extends Seeder
             RateBulkSeeder::class,
             RateApprovalSeeder::class,
             YardAccessSeeder::class,
+            TicketMenuSeeder::class,
         ]);
     }
 }

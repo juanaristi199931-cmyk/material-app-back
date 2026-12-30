@@ -1,22 +1,25 @@
 <?php
 
+use App\Support\DatabaseCheck;
+use App\Support\SchemaGuard;
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
-use Illuminate\Support\Facades\Schema;
 
 return new class extends Migration
 {
     public function up(): void
     {
-        Schema::table('batteries', function (Blueprint $table) {
-            $table->unsignedSmallInteger('cycle_hours')->nullable()->after('performance');
-        });
+        // Es la primera migración nueva: si la base no es la esperada, se detiene aquí, antes de cambiar algo.
+        DatabaseCheck::stopIfUnsafe();
+
+        SchemaGuard::columns('batteries', [
+            'cycle_hours' => fn (Blueprint $table) => $table->unsignedSmallInteger('cycle_hours')->nullable()->after('performance'),
+        ]);
     }
 
     public function down(): void
     {
-        Schema::table('batteries', function (Blueprint $table) {
-            $table->dropColumn('cycle_hours');
-        });
+        SchemaGuard::refuseIfData('batteries', ['cycle_hours']);
+        SchemaGuard::dropColumns('batteries', ['cycle_hours']);
     }
 };

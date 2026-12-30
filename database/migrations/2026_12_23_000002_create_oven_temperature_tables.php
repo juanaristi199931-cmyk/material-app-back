@@ -1,5 +1,6 @@
 <?php
 
+use App\Support\SchemaGuard;
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
@@ -9,7 +10,7 @@ return new class extends Migration
     public function up(): void
     {
         // Chimeneas (C) y ductos (D). Un ducto puede llegar a una chimenea.
-        Schema::create('flues', function (Blueprint $table) {
+        SchemaGuard::table('flues', function (Blueprint $table) {
             $table->id();
             $table->unsignedBigInteger('yard');
             $table->char('type', 1);
@@ -19,17 +20,15 @@ return new class extends Migration
             $table->unsignedSmallInteger('temp_max');
             $table->boolean('active')->default(1);
             $table->timestamps();
-            $table->unique(['yard', 'name']);
-            $table->foreign('yard')->references('id')->on('yards');
-            $table->foreign('chimney')->references('id')->on('flues');
         });
+        SchemaGuard::index('flues', ['yard', 'name'], true);
+        SchemaGuard::foreign('flues', 'yard', 'yards');
+        SchemaGuard::foreign('flues', 'chimney', 'flues');
 
-        Schema::table('ovens', function (Blueprint $table) {
-            $table->unsignedBigInteger('flue')->nullable();
-            $table->foreign('flue')->references('id')->on('flues')->nullOnDelete();
-        });
+        SchemaGuard::columns('ovens', ['flue' => fn (Blueprint $table) => $table->unsignedBigInteger('flue')->nullable()]);
+        SchemaGuard::foreign('ovens', 'flue', 'flues', 'set null');
 
-        Schema::create('oven_readings', function (Blueprint $table) {
+        SchemaGuard::table('oven_readings', function (Blueprint $table) {
             $table->id();
             $table->unsignedBigInteger('production');
             $table->unsignedBigInteger('oven');
@@ -40,14 +39,14 @@ return new class extends Migration
             $table->string('observation', 200)->nullable();
             $table->unsignedBigInteger('user');
             $table->timestamps();
-            $table->unique(['production', 'measured_at']);
-            $table->unique(['production', 'point']);
-            $table->foreign('production')->references('id')->on('productions')->cascadeOnDelete();
-            $table->foreign('oven')->references('id')->on('ovens');
-            $table->foreign('user')->references('id')->on('users');
         });
+        SchemaGuard::index('oven_readings', ['production', 'measured_at'], true);
+        SchemaGuard::index('oven_readings', ['production', 'point'], true);
+        SchemaGuard::foreign('oven_readings', 'production', 'productions', 'cascade');
+        SchemaGuard::foreign('oven_readings', 'oven', 'ovens');
+        SchemaGuard::foreign('oven_readings', 'user', 'users');
 
-        Schema::create('flue_readings', function (Blueprint $table) {
+        SchemaGuard::table('flue_readings', function (Blueprint $table) {
             $table->id();
             $table->unsignedBigInteger('flue');
             $table->dateTime('measured_at');
@@ -57,26 +56,27 @@ return new class extends Migration
             $table->string('observation', 200)->nullable();
             $table->unsignedBigInteger('user');
             $table->timestamps();
-            $table->unique(['flue', 'measured_at']);
-            $table->foreign('flue')->references('id')->on('flues');
-            $table->foreign('user')->references('id')->on('users');
         });
+        SchemaGuard::index('flue_readings', ['flue', 'measured_at'], true);
+        SchemaGuard::foreign('flue_readings', 'flue', 'flues');
+        SchemaGuard::foreign('flue_readings', 'user', 'users');
 
-        Schema::table('batteries', function (Blueprint $table) {
-            $table->unsignedSmallInteger('temp_min')->nullable();
-            $table->unsignedSmallInteger('temp_max')->nullable();
-        });
+        SchemaGuard::columns('batteries', [
+            'temp_min' => fn (Blueprint $table) => $table->unsignedSmallInteger('temp_min')->nullable(),
+            'temp_max' => fn (Blueprint $table) => $table->unsignedSmallInteger('temp_max')->nullable(),
+        ]);
     }
 
     public function down(): void
     {
-        Schema::table('batteries', fn (Blueprint $table) => $table->dropColumn(['temp_min', 'temp_max']));
+        foreach (['oven_readings', 'flue_readings', 'flues'] as $table) {
+            SchemaGuard::refuseIfData($table);
+        }
+        SchemaGuard::refuseIfData('batteries', ['temp_min', 'temp_max']);
+        SchemaGuard::dropColumns('batteries', ['temp_min', 'temp_max']);
         Schema::dropIfExists('flue_readings');
         Schema::dropIfExists('oven_readings');
-        Schema::table('ovens', function (Blueprint $table) {
-            $table->dropForeign(['flue']);
-            $table->dropColumn('flue');
-        });
+        SchemaGuard::dropColumns('ovens', ['flue']);
         Schema::dropIfExists('flues');
     }
 };
