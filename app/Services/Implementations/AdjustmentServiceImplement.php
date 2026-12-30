@@ -1,6 +1,7 @@
 <?php
     namespace App\Services\Implementations;
     use App\Services\Interfaces\AdjustmentServiceInterface;
+    use App\Support\YardAccess;
     use Symfony\Component\HttpFoundation\Response;
     use App\Models\Adjustment;
     use App\Models\Yard;
@@ -39,8 +40,8 @@
                         DB::raw("CASE 
                                     WHEN a.origin = 'C' THEN 'Criba'
                                     WHEN a.origin = 'M' THEN 'Mezcla'
-                                    WHEN a.origin = 'O' THEN 'Horno'
-                                    ELSE 'Desconocido' 
+                                    WHEN a.origin IN ('O', 'H') THEN 'Producción'
+                                    ELSE 'Ajuste' 
                                 END as origin"),
                         DB::raw("IF(a.type = 'A', 'Aumento', 'Disminución') as type"),
                         'y.name as yard',
@@ -291,6 +292,9 @@
                     ], Response::HTTP_NOT_FOUND);
                 }
         
+                if (!app(YardAccess::class)->allows($data['yard'])) {
+                    return app(YardAccess::class)->denied('Advertencia al registrar el proceso', 'No tiene asignado ese patio');
+                }
                 // Validar los materiales
                 $materialIds = array_column($data['material'], 'material');
                 $materials = $this->material::select('id')
@@ -394,6 +398,9 @@
                             ]
                         ]
                     ], Response::HTTP_NOT_FOUND);
+                }
+                if (!app(YardAccess::class)->allows($yard)) {
+                    return app(YardAccess::class)->denied('Advertencia al obtener procesos', 'No tiene asignado ese patio');
                 }
                 $proccess = $this->adjustment::from('adjustments as a')
                     ->select(
@@ -527,6 +534,9 @@
                     ], Response::HTTP_NOT_FOUND);
                 }
                 
+                if (!app(YardAccess::class)->allows($yard)) {
+                    return app(YardAccess::class)->denied('Advertencia al obtener los hornos libres', 'No tiene asignado ese patio');
+                }
                 $filledOvens = $this->adjustment::select(
                     'oven'
                 )
@@ -644,6 +654,9 @@
                         ]
                     ], Response::HTTP_NOT_FOUND);
                 }
+                if (!app(YardAccess::class)->allows($yard)) {
+                    return app(YardAccess::class)->denied('Advertencia al registrar proceso de horneado', 'No tiene asignado ese patio');
+                }
                 $adjustments = [];
                 $date = date('Y-m-d');
                 // $now = DateTime::createFromFormat('U.u', number_format(microtime(true), 6, '.', ''));
@@ -700,6 +713,9 @@
                             ]
                         ]
                     ], Response::HTTP_NOT_FOUND);
+                }
+                if (!app(YardAccess::class)->allows($yard)) {
+                    return app(YardAccess::class)->denied('Advertencia al listar los horneados en proceso', 'No tiene asignado ese patio');
                 }
                 $sql = $this->adjustment::from('adjustments as a')
                 ->select(

@@ -3,9 +3,12 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
+use App\Traits\LimitedByYard;
 
 class Adjustment extends Model
 {
+    use LimitedByYard;
+
     public $table = "adjustments";
 
     /**

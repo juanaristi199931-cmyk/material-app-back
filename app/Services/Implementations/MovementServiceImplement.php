@@ -1,6 +1,7 @@
 <?php
     namespace App\Services\Implementations;
     use App\Services\Interfaces\MovementServiceInterface;
+    use App\Support\YardAccess;
     use Symfony\Component\HttpFoundation\Response;
     use App\Models\{ Movement, Ticket, MovementTicket };
     use Illuminate\Support\Facades\{DB, Auth};
@@ -52,6 +53,9 @@
         function create(string $startDate, string $finalDate, string $tickets){
             try {
                 $tickets = explode(',', $tickets);
+                if (!app(YardAccess::class)->seesTickets($tickets)) {
+                    return app(YardAccess::class)->denied('No se creó el movimiento', 'Incluye información de patios que no tiene asignados');
+                }
                 $ticketsToGenerate = $this->ticket::from('tickets as t')
                     ->select(
                         't.id as id'
@@ -184,6 +188,9 @@
 
         function print(int $id){
             try {
+                if (!$this->movement::where('id', $id)->exists()) {
+                    return app(YardAccess::class)->denied('No se puede imprimir el movimiento', 'No existe o incluye patios que no tiene asignados');
+                }
                 $tickets = $this->movementTicket::select('ticket')
                     ->where('movement', $id)
                     ->get();

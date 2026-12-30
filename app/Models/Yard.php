@@ -18,6 +18,8 @@ class Yard extends Model
         'zone',
         'latitude',
         'longitude',
+        'active',
+        'is_plant',
         'created_at',
         'updated_at'        
     ];

@@ -20,6 +20,7 @@
                 'latitude' => ['nullable', 'regex:/^[-]?((([0-8]?[0-9])(\.(\d{1,6}))?)|(90(\.0+)?))$/'],
                 'longitude' => ['nullable', 'regex:/^[-]?((((1[0-7][0-9])|([0-9]?[0-9]))(\.(\d{1,6}))?)|180(\.0+)?)$/'],
                 'active' => 'required|boolean',
+                'isPlant' => 'nullable|boolean',
             ];
         }
 
@@ -37,6 +38,7 @@
                 'zone.exists' => 'La zona seleccionada no existe',
                 'latitude.regex' => 'El formato de la latitud ingresada no es válido',
                 'longitude.regex' => 'El formato de la longitud ingresada no es válido',
+                'isPlant.boolean' => 'Debe indicar si es una planta o un patio',
                 'active.required' => 'Debe indicar si el patio se encuentra activo o inactivo',
                 'active.boolean' => 'Debe usar alguno de los siguientes valores para indicar si el patio se encuentra activo o no (true, false, 0, 1, "0" o "1")',
             ];

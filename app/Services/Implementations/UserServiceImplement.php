@@ -4,8 +4,10 @@
     use Symfony\Component\HttpFoundation\Response;
     use App\Models\User;
     use App\Models\UserYard;
+    use App\Support\UserAccess;
     use App\Validator\{UserValidator, ProfileValidator};
     use App\Traits\Commons;
+    use Illuminate\Support\Facades\Auth;
     use Illuminate\Support\Facades\Hash;
     use Illuminate\Support\Facades\DB;
     
@@ -80,13 +82,18 @@
                         'message' => $validation['message']
                     ], Response::HTTP_BAD_REQUEST);
                 }
+                if ($error = app(UserAccess::class)->saveError($user, null)) {
+                    return response()->json([
+                        'message' => [['text' => 'No se registró el usuario', 'detail' => $error]]
+                    ], Response::HTTP_FORBIDDEN);
+                }
                 DB::transaction(function () use ($user) {
                     $sql = $this->user::create([
                         'document_number' => $user['documentNumber'],
                         'name' => $user['name'],
                         'phone' => $user['phone'],
                         'active' => $user['active'],
-                        'password' => empty($user['password']) ? Hash::make($user['documentNumber']) : Hash::make($user['password']),
+                        'password' => Hash::make($user['password']),
                         'change_yard' => $user['changeYard'],
                         'list_Yards' => $user['listYards']
                     ]);
@@ -134,6 +141,11 @@
                 }
                 $sql = $this->user::find($id);
                 if(!empty($sql)) {
+                    if ($error = app(UserAccess::class)->saveError($user, $sql)) {
+                        return response()->json([
+                            'message' => [['text' => 'No se actualizó el usuario', 'detail' => $error]]
+                        ], Response::HTTP_FORBIDDEN);
+                    }
                     DB::transaction(function () use ($sql, $user, $id) {
                         $sql->document_number = $user['documentNumber'];
                         $sql->name = $user['name'];
@@ -193,6 +205,11 @@
             try {
                 $sql = $this->user::find($id);
                 if(!empty($sql)) {
+                    if ($error = app(UserAccess::class)->deleteError($sql)) {
+                        return response()->json([
+                            'message' => [['text' => 'No se eliminó el usuario', 'detail' => $error]]
+                        ], Response::HTTP_FORBIDDEN);
+                    }
                     $adminUser = $sql->roles->where('pivot.role_id', 1)->count();
                     if ($adminUser === 0) {
                         $sql->delete();
@@ -295,6 +312,11 @@
 
         function updateProfile(array $user, int $id){
             try {
+                if ($id !== Auth::id()) {
+                    return response()->json([
+                        'message' => [['text' => 'No se actualizó el perfil', 'detail' => 'Solo puede cambiar su propia contraseña']]
+                    ], Response::HTTP_FORBIDDEN);
+                }
                 $validation = $this->validate($this->profileValidator, $user, $id, 'actualizar', 'perfil', null);
                 if ($validation['success'] === false) {
                     return response()->json([

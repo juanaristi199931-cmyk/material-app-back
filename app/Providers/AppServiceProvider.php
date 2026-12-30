@@ -6,11 +6,14 @@ use Illuminate\Support\ServiceProvider;
 use App\Models\User;
 use App\Models\Adjustment;
 use App\Models\Batterie;
+use App\Models\Flue;
+use App\Models\FlueReading;
 use App\Models\Group;
 use App\Models\Material;
 use App\Models\Movement;
 use App\Models\MovementTicket;
 use App\Models\Oven;
+use App\Models\OvenReading;
 use App\Models\Permission;
 use App\Models\Production;
 use App\Models\Rate;
@@ -21,6 +24,7 @@ use App\Models\Ticket;
 use App\Models\Yard;
 use App\Models\Zone;
 use App\Models\VehicleType;
+use App\Support\YardAccess;
 use App\Observers\GlobalObserver; // Importa el observador
 
 class AppServiceProvider extends ServiceProvider
@@ -30,7 +34,7 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
-        //
+        $this->app->scoped(YardAccess::class);
     }
 
     /**
@@ -57,5 +61,8 @@ class AppServiceProvider extends ServiceProvider
         Yard::observe(GlobalObserver::class);
         Zone::observe(GlobalObserver::class);
         VehicleType::observe(GlobalObserver::class);
+        Flue::observe(GlobalObserver::class);
+        FlueReading::observe(GlobalObserver::class);
+        OvenReading::observe(GlobalObserver::class);
     }
 }

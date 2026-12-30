@@ -23,7 +23,7 @@
                 'roles.*' => 'integer|exists:roles,id',
                 'active' => 'required|boolean',
                 'changeYard' => 'required|boolean',
-                'password' => 'nullable|min:5|max:20|required_with:confirmPassword',
+                'password' => ($this->data['id'] === null ? 'required' : 'nullable').'|min:5|max:20|required_with:confirmPassword|different:documentNumber',
                 'confirmPassword' => 'nullable|same:password|required_with:password'
             ];
         }
@@ -45,6 +45,8 @@
                 'active.boolean' => 'Debe usar alguno de los siguientes valores para indicar si el usuario se encuentra activo o no (true, false, 0, 1, "0" o "1")',
                 'changeYard.required' => 'Debe indicar si el usuario puede cambiar patios en tiquetes o no',
                 'changeYard.boolean' => 'Debe usar alguno de los siguientes valores para indicar si el usuario puede cambiar patios en tiquetes o no (true, false, 0, 1, "0" o "1")',
+                'password.required' => 'La contraseña es requerida',
+                'password.different' => 'La contraseña no puede ser igual al número de documento',
                 'password.min' => 'La contraseña debe tener un mínimo de 5 caracteres',
                 'password.max' => 'La contraseña debe tener un máximo de 20 caracteres',
                 'password.required_with' => 'Debe ingresar la contraseña',

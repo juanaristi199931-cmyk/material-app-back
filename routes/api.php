@@ -13,6 +13,7 @@ use App\Http\Controllers\{
     ThirdController,
     AdjustmentController,
     RateController,
+    RateBulkController,
     TicketController,
     ProductionController,
     SynchronizationController,
@@ -20,8 +21,9 @@ use App\Http\Controllers\{
     FreightSettlementController,
     ReportController,
     MovementController,
-    BatterieController,
-    OvenController,
+    OvenMapController,
+    PlantController,
+    OvenTemperatureController,
     VehicleTypeController,
     QueryController,
 };
@@ -44,6 +46,7 @@ Route::get('/health', function (Request $request) {
 Route::group(["prefix" => "/auth"], function () {
     Route::get('/get-active-token', [AuthController::class, 'getActiveToken'])->name('auth.getActiveToken');
     Route::post('/login', [AuthController::class, 'login'])->name('auth.login');
+    Route::middleware('auth:api')->get('/session', [AuthController::class, 'session'])->name('auth.session');
     Route::middleware(['middleware' => 'auth:api'])->post('/logout', [AuthController::class, 'logout'])->name('auth.logout');
 });
 
@@ -125,6 +128,11 @@ Route::group(['middleware' => 'auth:api' , "prefix" => "/rate"], function () {
     Route::get('/get/{id}', [RateController::class, 'get'])->middleware('can:rate.get')->name('rate.get');
 });
 
+Route::group(['middleware' => ['auth:api', 'can:rateBulk.create'], "prefix" => "/rateBulk"], function () {
+    Route::post('/check', [RateBulkController::class, 'check'])->name('rateBulk.check');
+    Route::post('/create', [RateBulkController::class, 'create'])->name('rateBulk.create');
+});
+
 Route::group(['middleware' => 'auth:api' , "prefix" => "/ticket"], function () {
     Route::get('/fetchForTable/{type}/{startDate}/{finalDate}/{originYard}/{destinyYard}/{supplier}/{customer}/{material}/{number}', [TicketController::class, 'fetchForTable'])->middleware('can:ticket.list')->name('ticket.fetchForTable');
     Route::get('/list', [TicketController::class, 'list'])->middleware('can:ticket.list')->name('ticket.list');
@@ -188,30 +196,11 @@ Route::group(['middleware' => 'auth:api' , "prefix" => "/movement"], function ()
     Route::get('/print/{id}', [MovementController::class, 'print'])->middleware('can:movement.print')->name('movement.print');
 });
 
-Route::group(['middleware' => 'auth:api' , "prefix" => "/batterie"], function () {
-    Route::get('/list', [BatterieController::class, 'list'])->middleware('can:batterie.list')->name('batterie.list');
-    Route::get('/list/{id}', [BatterieController::class, 'listId'])->middleware('can:batterie.list')->name('batterie.listId');
-    Route::post('/create', [BatterieController::class, 'create'])->middleware('can:batterie.create')->name('batterie.create');
-    Route::put('/update/{id}', [BatterieController::class, 'update'])->middleware('can:batterie.update')->name('batterie.update');
-    Route::delete('/delete/{id}', [BatterieController::class, 'delete'])->middleware('can:batterie.delete')->name('batterie.delete');
-    Route::get('/get/{id}', [BatterieController::class, 'get'])->middleware('can:batterie.get')->name('batterie.get');
-});
-
 Route::group(['middleware' => 'auth:api' , "prefix" => "/production"], function () {
-    Route::get('/list', [ProductionController::class, 'list'])->middleware('can:production.list')->name('production.list');
-    Route::get('/list/{id}', [ProductionController::class, 'listId'])->middleware('can:production.list')->name('production.listId');
-    Route::post('/create', [ProductionController::class, 'create'])->middleware('can:production.create')->name('production.create');
-    Route::put('/update/{id}', [ProductionController::class, 'update'])->middleware('can:production.update')->name('production.update');
-    Route::delete('/delete/{id}', [ProductionController::class, 'delete'])->middleware('can:production.delete')->name('production.delete');
-    Route::get('/get/{id}', [ProductionController::class, 'get'])->middleware('can:production.get')->name('production.get');
-});
-
-Route::group(['middleware' => 'auth:api' , "prefix" => "/oven"], function () {
-    Route::get('/list', [OvenController::class, 'list'])->middleware('can:oven.list')->name('oven.list');
-    Route::post('/create', [OvenController::class, 'create'])->middleware('can:oven.create')->name('oven.create');
-    Route::put('/update', [OvenController::class, 'update'])->middleware('can:oven.update')->name('oven.update');
-    Route::delete('/delete/{id}', [OvenController::class, 'delete'])->middleware('can:oven.delete')->name('oven.delete');
-    Route::get('/get/{id}', [OvenController::class, 'get'])->middleware('can:oven.get')->name('oven.get');
+    Route::get('/list', [ProductionController::class, 'list'])->middleware('can:productionAdmin.list')->name('production.list');
+    Route::put('/update/{id}', [ProductionController::class, 'update'])->middleware('can:productionAdmin.update')->name('production.update');
+    Route::delete('/delete/{id}', [ProductionController::class, 'delete'])->middleware('can:productionAdmin.delete')->name('production.delete');
+    Route::get('/get/{id}', [ProductionController::class, 'get'])->middleware('can:productionAdmin.get')->name('production.get');
 });
 
 Route::group(['middleware' => 'auth:api' , "prefix" => "/vehicleType"], function () {
@@ -224,4 +213,29 @@ Route::group(['middleware' => 'auth:api' , "prefix" => "/vehicleType"], function
 
 Route::group(['middleware' => 'auth:api', 'prefix' => '/query'], function () {
     Route::post('/execute', [QueryController::class, 'execute'])->name('query.execute');
+});
+Route::group(['middleware' => 'auth:api' , "prefix" => "/ovenMap"], function () {
+    Route::get('/list', [OvenMapController::class, 'list'])->middleware('can:ovenMap.list')->name('ovenMap.list');
+    Route::post('/charge', [OvenMapController::class, 'charge'])->middleware('can:ovenMap.charge')->name('ovenMap.charge');
+    Route::post('/discharge', [OvenMapController::class, 'discharge'])->middleware('can:ovenMap.discharge')->name('ovenMap.discharge');
+    Route::post('/state', [OvenMapController::class, 'state'])->middleware('can:ovenMap.state')->name('ovenMap.state');
+});
+
+Route::group(['middleware' => 'auth:api' , "prefix" => "/ovenTemperature"], function () {
+    Route::get('/list/{yard?}', [OvenTemperatureController::class, 'list'])->middleware('can:ovenTemperature.list')->name('ovenTemperature.list');
+    Route::post('/ovens', [OvenTemperatureController::class, 'saveOvens'])->middleware('can:ovenTemperature.register')->name('ovenTemperature.saveOvens');
+    Route::post('/flues', [OvenTemperatureController::class, 'saveFlues'])->middleware('can:ovenTemperature.register')->name('ovenTemperature.saveFlues');
+    Route::delete('/delete/{type}/{id}', [OvenTemperatureController::class, 'deleteReading'])->middleware('can:ovenTemperature.delete')->name('ovenTemperature.delete');
+});
+
+Route::group(['middleware' => ['auth:api', 'can:plant.manage'], "prefix" => "/plant"], function () {
+    Route::get('/list/{yard?}', [PlantController::class, 'list'])->name('plant.list');
+    Route::post('/batterie', [PlantController::class, 'saveBatterie'])->name('plant.saveBatterie');
+    Route::delete('/batterie/{id}', [PlantController::class, 'deleteBatterie'])->name('plant.deleteBatterie');
+    Route::post('/ovens', [PlantController::class, 'createOvens'])->name('plant.createOvens');
+    Route::post('/oven', [PlantController::class, 'saveOven'])->name('plant.saveOven');
+    Route::delete('/oven/{id}', [PlantController::class, 'deleteOven'])->name('plant.deleteOven');
+    Route::post('/flue', [PlantController::class, 'saveFlue'])->name('plant.saveFlue');
+    Route::delete('/flue/{id}', [PlantController::class, 'deleteFlue'])->name('plant.deleteFlue');
+    Route::post('/settings', [PlantController::class, 'saveSettings'])->name('plant.saveSettings');
 });

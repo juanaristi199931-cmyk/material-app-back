@@ -25,6 +25,10 @@ class AuthController extends Controller
         return $this->service->login($documentNumber, $password);
     }
 
+    function session(){
+        return $this->service->session();
+    }
+
     function logout(){
         return $this->service->logout();
     }

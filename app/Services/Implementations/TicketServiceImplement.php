@@ -1,6 +1,8 @@
 <?php
     namespace App\Services\Implementations;
     use App\Services\Interfaces\TicketServiceInterface;
+    use App\Support\SettledTickets;
+    use App\Support\YardAccess;
     use Symfony\Component\HttpFoundation\Response;
     use App\Models\Ticket;
     use App\Validator\TicketValidator;
@@ -251,6 +253,14 @@
             try {
                 $sql = $this->ticket::find($id);
                 if(!empty($sql)) {
+                    if (!app(YardAccess::class)->ownsTicket($sql)) {
+                        return app(YardAccess::class)->denied('Advertencia al actualizar el tiquete', 'Lo registró un patio que no tiene asignado');
+                    }
+                    if ($error = app(SettledTickets::class)->reason($id)) {
+                        return response()->json([
+                            'message' => [['text' => 'No se actualizó el tiquete', 'detail' => $error]]
+                        ], Response::HTTP_CONFLICT);
+                    }
                     $ticket['user'] = $sql->user;
                     $validation = $this->validate($this->validator, $ticket, $id, 'actualizar', 'tiquete', null);
                     if ($validation['success'] === false) {
@@ -318,6 +328,14 @@
             try {
                 $sql = $this->ticket::find($id);
                 if(!empty($sql)) {
+                    if (!app(YardAccess::class)->ownsTicket($sql)) {
+                        return app(YardAccess::class)->denied('Advertencia al eliminar el tiquete', 'Lo registró un patio que no tiene asignado');
+                    }
+                    if ($error = app(SettledTickets::class)->reason($id)) {
+                        return response()->json([
+                            'message' => [['text' => 'No se eliminó el tiquete', 'detail' => $error]]
+                        ], Response::HTTP_CONFLICT);
+                    }
                     $sql->delete();
                     return response()->json([
                         'message' => [
@@ -390,6 +408,7 @@
                     ->where('id', $id)   
                     ->first();
                 if(!empty($sql)) {
+                    $sql->settled = app(SettledTickets::class)->reason($id);
                     return response()->json([
                         'data' => $sql
                     ], Response::HTTP_OK);

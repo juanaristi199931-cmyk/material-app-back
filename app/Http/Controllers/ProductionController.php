@@ -19,10 +19,6 @@ class ProductionController extends Controller
         return $this->service->list();
     }
 
-    function create(){
-        return $this->service->create($this->request->all());
-    }
-
     function update(int $id){
         return $this->service->update($this->request->all(), $id);
     }

@@ -1,6 +1,7 @@
 <?php
     namespace App\Services\Implementations;
     use App\Services\Interfaces\MaterialSettlementServiceInterface;
+    use App\Support\YardAccess;
     use Symfony\Component\HttpFoundation\Response;
     use App\Validator\SettlementAditionalInformationValidator;
     use App\Models\{ Ticket, Settlement, Movement };
@@ -185,6 +186,9 @@
             try {
                 $tickets = $data['tickets'];
                 $ticketIds = array_column($tickets, 'id');
+                if (!app(YardAccess::class)->seesTickets($ticketIds)) {
+                    return app(YardAccess::class)->denied('No se realizó la liquidación', 'No tiene asignado ese patio');
+                }
                 $settleds = $this->ticket::select('id')
                     ->whereNotNull('material_settlement')
                     ->whereIn('id', $ticketIds)
@@ -192,7 +196,7 @@
                 $settlementToPrint = [];
                 if(count($settleds) === 0) {
                     DB::transaction(function () use ($data, $tickets, $ticketIds, &$settlementToPrint) {
-                        $searchConsecutive = $this->settlement::select(DB::Raw('MAX(CAST(consecutive AS UNSIGNED)) as consecutive'))
+                        $searchConsecutive = $this->settlement::withoutGlobalScopes()->select(DB::Raw('MAX(CAST(consecutive AS UNSIGNED)) as consecutive'))
                             ->get()
                             ->first();             
                         $consecutive = $searchConsecutive->consecutive;
@@ -596,6 +600,9 @@
                 }
                 $tickets = $data['tickets'];
                 $ticketIds = array_column($tickets, 'id');
+                if (!app(YardAccess::class)->seesTickets($ticketIds)) {
+                    return app(YardAccess::class)->denied('No se actualizó la liquidación', 'No tiene asignado ese patio');
+                }
                 $ticketsToUpdate = $this->ticket::whereIn('id', $ticketIds)
                     ->get()
                     ->toArray();

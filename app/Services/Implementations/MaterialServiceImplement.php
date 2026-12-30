@@ -1,6 +1,7 @@
 <?php
     namespace App\Services\Implementations;
     use App\Services\Interfaces\MaterialServiceInterface;
+    use App\Support\YardAccess;
     use Symfony\Component\HttpFoundation\Response;
     use App\Models\Material;
     use App\Models\Yard;
@@ -248,6 +249,9 @@
                         ]
                     ], Response::HTTP_NOT_FOUND);
                 }
+                if (!app(YardAccess::class)->allows($yard)) {
+                    return app(YardAccess::class)->denied('Se ha presentado un problema al buscar los materiales', 'No tiene asignado ese patio');
+                }
                 $ticketsOut = $this->ticket::from('tickets as t')
                     ->select(
                         'y.id as yard',
@@ -302,8 +306,8 @@
                     ->join('materials as m', 'a.material', 'm.id')
                     ->where('m.unit', 'T')
                     ->where('y.id', $yard)
-                    ->union($ticketsOut)
-                    ->union($ticketsIn);
+                    ->unionAll($ticketsOut)
+                    ->unionAll($ticketsIn);
                                     
                 $stocks = DB::table($adjustment)
                     ->select(

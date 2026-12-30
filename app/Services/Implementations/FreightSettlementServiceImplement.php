@@ -1,6 +1,7 @@
 <?php
     namespace App\Services\Implementations;
     use App\Services\Interfaces\FreightSettlementServiceInterface;
+    use App\Support\YardAccess;
     use Symfony\Component\HttpFoundation\Response;
     use App\Validator\SettlementAditionalInformationValidator;
     use App\Models\{ Ticket, Settlement, Movement };
@@ -103,7 +104,7 @@ use Illuminate\Support\Facades\Log;
                     $join->on('t1.type', DB::raw('IF(r.movement = "T", "D", "")'));
                     $join->on('t1.origin_yard', 'r.origin_yard');
                     $join->on('t1.destiny_yard', 'r.destiny_yard');
-                    $join->on('t1.material', 'r.material');
+                    $join->whereRaw('(t1.material = r.material OR r.material IS NULL)');
                     $join->whereRaw('(t1.conveyor_company = r.conveyor_company OR r.conveyor_company IS NULL)');
                     $join->on(DB::Raw('IF(t1.round_trip = 0, t2.round_trip, t1.round_trip)'), 'r.round_trip');
                     $join->on('t1.date', '>=', 'r.start_date');
@@ -114,15 +115,17 @@ use Illuminate\Support\Facades\Log;
                         WHERE t1.type = IF(r2.movement = "T", "D", "") 
                         AND t1.origin_yard = r2.origin_yard 
                         AND t1.destiny_yard = r2.destiny_yard 
-                        AND t1.material = r2.material 
+                        AND (t1.material = r2.material OR r2.material IS NULL)
                         AND (t1.conveyor_company = r2.conveyor_company OR r2.conveyor_company IS NULL)
                         AND IF(t1.round_trip = 0, t2.round_trip, t1.round_trip) = r2.round_trip 
                         AND t1.date >= r2.start_date 
                         AND t1.date <= COALESCE(r2.final_date, CURDATE())
                         ORDER BY
-                            (r2.conveyor_company IS NOT NULL) DESC,
                             r2.start_date DESC, 
-                            COALESCE(r2.final_date, CURDATE()) ASC
+                            (r2.conveyor_company IS NOT NULL) DESC,
+                            (r2.material IS NOT NULL) DESC,
+                            COALESCE(r2.final_date, CURDATE()) ASC,
+                            r2.id DESC
                         LIMIT 1
                     )');
                 })
@@ -277,6 +280,9 @@ use Illuminate\Support\Facades\Log;
             try {
                 $tickets = $data['tickets'];
                 $ticketIds = array_column($tickets, 'id');
+                if (!app(YardAccess::class)->seesTickets($ticketIds)) {
+                    return app(YardAccess::class)->denied('No se realizó la liquidación', 'No tiene asignado ese patio');
+                }
                 $settleds = $this->ticket::select('id')
                     ->whereNotNull('freight_settlement')
                     ->whereIn('id', $ticketIds)
@@ -284,7 +290,7 @@ use Illuminate\Support\Facades\Log;
                 $settlementToPrint = [];
                 if(count($settleds) === 0) {
                     DB::transaction(function () use ($data, $tickets, $ticketIds, &$settlementToPrint) {
-                        $searchConsecutive = $this->settlement::select(DB::Raw('MAX(CAST(consecutive AS UNSIGNED)) as consecutive'))
+                        $searchConsecutive = $this->settlement::withoutGlobalScopes()->select(DB::Raw('MAX(CAST(consecutive AS UNSIGNED)) as consecutive'))
                             ->get()
                             ->first();             
                         $consecutive = $searchConsecutive->consecutive;
@@ -675,6 +681,9 @@ use Illuminate\Support\Facades\Log;
                 }
                 $tickets = $data['tickets'];
                 $ticketIds = array_column($tickets, 'id');
+                if (!app(YardAccess::class)->seesTickets($ticketIds)) {
+                    return app(YardAccess::class)->denied('No se actualizó la liquidación', 'No tiene asignado ese patio');
+                }
                 $ticketsToUpdate = $this->ticket::whereIn('id', $ticketIds)
                     ->get()
                     ->toArray();

@@ -1,6 +1,7 @@
 <?php
     namespace App\Validator;
     use Illuminate\Support\Facades\Validator;
+    use App\Support\YardAccess;
     use Illuminate\Validation\Rule;
 
     class RateValidator{
@@ -10,7 +11,12 @@
         public function validate($data, $id){
             $this->data = $data;
             $this->data['id'] = $id;
-            return Validator::make($this->data, $this->rules(), $this->messages());            
+            return Validator::make($this->data, $this->rules(), $this->messages())->after(function ($validator) {
+                $error = app(YardAccess::class)->rateError($this->data['movement'] ?? null, $this->data['originYard'] ?? null, $this->data['destinyYard'] ?? null);
+                if ($error) {
+                    $validator->errors()->add('assignedYard', $error);
+                }
+            });            
         }
 
         private function rules(){
@@ -22,7 +28,7 @@
                 'customer' => 'nullable|required_if:movement,V|exists:thirds,id',
                 'startDate' => 'required|date',
                 'finalDate' => 'nullable|date|after_or_equal:startDate',
-                'material' => 'required|exists:materials,id',
+                'material' => 'nullable|required_if:movement,C,V|exists:materials,id',
                 'conveyorCompany' => 'nullable|exists:thirds,id',
                 'materialPrice' => 'nullable|required_if:movement,C|numeric|gte:0',
                 'freightPrice' => 'required|numeric|gte:0',
@@ -50,7 +56,7 @@
                 'startDate.date' => 'La fecha de inicio ingresada no es una fecha válida',
                 'finalDate.date' => 'La fecha final ingresada no es una fecha válida',
                 'finalDate.after_or_equal' => 'La fecha final debe ser mayor o igual a la fecha de inicio',
-                'material.required' => 'El material es requerido',
+                'material.required_if' => 'El material es requerido',
                 'material.exists' => 'El material ingresado no existe',
                 'conveyorCompany.exists' => 'La empresa transportadora ingresada no existe',
                 'materialPrice.required_if' => 'El valor del material es requerido',

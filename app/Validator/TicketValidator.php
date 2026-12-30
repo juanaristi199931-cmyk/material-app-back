@@ -1,6 +1,7 @@
 <?php
     namespace App\Validator;
     use Illuminate\Support\Facades\Validator;
+    use App\Support\YardAccess;
 
     class TicketValidator{
 
@@ -11,7 +12,12 @@
             $this->data['id'] = $id;
             $this->data['referralNumber'] = (!isset($this->data['referralNumber']) || $this->data['type'] === 'C' || trim($this->data['referralNumber']) === '') ? null : $this->data['referralNumber'];
             $this->data['receiptNumber'] = (!isset($this->data['receiptNumber']) || in_array($this->data['type'], ['D', 'V']) === true || trim($this->data['receiptNumber']) === '') ? null : $this->data['receiptNumber'];
-            return Validator::make($this->data, $this->rules(), $this->messages());            
+            return Validator::make($this->data, $this->rules(), $this->messages())->after(function ($validator) {
+                $error = app(YardAccess::class)->ticketError($this->data['type'] ?? null, $this->data['originYard'] ?? null, $this->data['destinyYard'] ?? null);
+                if ($error) {
+                    $validator->errors()->add('assignedYard', $error);
+                }
+            });            
         }
 
         private function rules(){

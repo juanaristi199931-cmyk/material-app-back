@@ -1,6 +1,7 @@
 <?php
     namespace App\Services\Implementations;
     use App\Services\Interfaces\QueryServiceInterface;
+    use App\Support\YardAccess;
     use Symfony\Component\HttpFoundation\Response;
     use Illuminate\Support\Facades\DB;
 
@@ -31,6 +32,10 @@
                     ], Response::HTTP_BAD_REQUEST);
                 }
 
+                // Una consulta libre no se puede filtrar por patio.
+                if (app(YardAccess::class)->limit() !== null) {
+                    return app(YardAccess::class)->denied('Consulta no permitida', 'Su rol solo ve los patios asignados. Use los reportes de la aplicación');
+                }
                 $validation = $this->validateSelectOnly($sql);
                 if ($validation['valid'] === false) {
                     return response()->json([

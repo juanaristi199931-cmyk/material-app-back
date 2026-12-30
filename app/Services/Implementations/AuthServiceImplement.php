@@ -2,6 +2,7 @@
     namespace App\Services\Implementations;
     use App\Services\Interfaces\AuthServiceInterface;
     use Illuminate\Support\Facades\{Hash, Auth};
+    use App\Support\YardAccess;
     use Symfony\Component\HttpFoundation\Response;
     use App\Models\{
         OauthClient,
@@ -63,70 +64,7 @@
                                 $this->oauthAccessToken::where('user_id', '=', $user->id)
                                     ->delete();
                                 $token = $user->createToken($grantClient)->accessToken;
-                                // $permissions = $user->getPermissionsViaRoles();
-                                $permissions = User::from('users as u')
-                                ->select(
-                                    'p.id as id',
-                                    'p.name as name',
-                                    'p.guard_name as guard_name',
-                                    'p.display_name as display_name',
-                                    'p.group as group',
-                                    'p.route as route',
-                                    'p.menu as menu',
-                                    'g.name as group_name',
-                                    'g.icon as group_icon',
-                                    'g.label as group_label',
-                                    'g.id as group_id'
-                                )
-                                ->join('model_has_roles as mhr', 'u.id', 'mhr.model_id')
-                                ->join('role_has_permissions as rhp', 'mhr.role_id', 'rhp.role_id')
-                                ->join('permissions as p', 'rhp.permission_id', 'p.id')
-                                ->join('groups as g', 'p.group_id', 'g.id')
-                                ->where('u.id', $user->id)
-                                ->orderBy('g.order_number', 'ASC')
-                                ->get();
-                                $roles = $user->getRoleNames();
-                                $dataPermissions = [];
-                                $menu = [];
-                                foreach ($permissions as $permission) {
-                                    $menu[$permission->group_id]['name'] = $permission->group_name;
-                                    $menu[$permission->group_id]['label'] = $permission->group_label;
-                                    $menu[$permission->group_id]['icon'] = $permission->group_icon;
-                                    $menu[$permission->group_id]['options'][] = [
-                                        'route' => $permission->route,
-                                        'name' => $permission->group,
-                                        'menu' => $permission->menu
-                                    ];
-                                    $dataPermissions[] = [
-                                        'name' => $permission->name,
-                                        'displayName' => $permission->display_name
-                                    ];
-                                }
-
-                                $menu = array_values($menu);
-
-                                foreach ($menu as $index => $item) {
-                                    $menu[$index]['options'] = array_values(array_unique($item['options'], SORT_REGULAR));
-                                }
-
-                                $userData = array(
-                                    'name' => $user->name,
-                                    'document' => $user->document_number,
-                                    'yards' => $user->yards()
-                                        ->pluck('yards.id')
-                                        ->toArray(),
-                                    'changeYard' => $user->change_yard,
-                                    'currentYard' => $user->yard,
-                                    'listYards' => $user->list_yards,
-                                    'user' => $user->id
-                                );
-                                return response()->json([
-                                    'token' => $token,
-                                    'user' => $userData,
-                                    'permissions' => array_values(array_unique($dataPermissions, SORT_REGULAR)),
-                                    'menu' => array_values(array_unique($menu, SORT_REGULAR)),
-                                    'roles' => $roles
-                                ], Response::HTTP_OK);
+                                return response()->json(['token' => $token] + $this->sessionData($user), Response::HTTP_OK);
                             } else {
                                 return response()->json([
                                     'message' => [
@@ -177,6 +115,76 @@
                     ]
                 ], Response::HTTP_INTERNAL_SERVER_ERROR);
             }
+        }
+
+        /** Datos y menú vigentes de quien ya entró, para no depender del menú guardado en el navegador. */
+        function session(){
+            return response()->json($this->sessionData(Auth::user()), Response::HTTP_OK);
+        }
+
+        private function sessionData(User $user): array {
+            $permissions = User::from('users as u')
+            ->select(
+                'p.id as id',
+                'p.name as name',
+                'p.guard_name as guard_name',
+                'p.display_name as display_name',
+                'p.group as group',
+                'p.route as route',
+                'p.menu as menu',
+                'g.name as group_name',
+                'g.icon as group_icon',
+                'g.label as group_label',
+                'g.id as group_id'
+            )
+            ->join('model_has_roles as mhr', 'u.id', 'mhr.model_id')
+            ->join('role_has_permissions as rhp', 'mhr.role_id', 'rhp.role_id')
+            ->join('permissions as p', 'rhp.permission_id', 'p.id')
+            ->join('groups as g', 'p.group_id', 'g.id')
+            ->where('u.id', $user->id)
+            ->orderBy('g.order_number', 'ASC')
+            ->orderByRaw("FIELD(p.route, '/localTicket', '/ticket', '/mix', '/MixAdmin', '/riddle', '/RiddleAdmin', '/movement')")
+            ->orderBy('p.id')
+            ->get();
+            $roles = $user->getRoleNames();
+            $dataPermissions = [];
+            $menu = [];
+            foreach ($permissions as $permission) {
+                $menu[$permission->group_id]['name'] = $permission->group_name;
+                $menu[$permission->group_id]['label'] = $permission->group_label;
+                $menu[$permission->group_id]['icon'] = $permission->group_icon;
+                $menu[$permission->group_id]['options'][] = [
+                    'route' => trim($permission->route),
+                    'name' => $permission->group,
+                    'menu' => $permission->menu
+                ];
+                $dataPermissions[] = [
+                    'name' => $permission->name,
+                    'displayName' => $permission->display_name
+                ];
+            }
+
+            $menu = array_values($menu);
+
+            foreach ($menu as $index => $item) {
+                $menu[$index]['options'] = array_values(array_unique($item['options'], SORT_REGULAR));
+            }
+
+            $userData = array(
+                'name' => $user->name,
+                'document' => $user->document_number,
+                'yards' => app(YardAccess::class)->ids($user)->all(),
+                'changeYard' => $user->change_yard,
+                'currentYard' => $user->yard,
+                'listYards' => $user->list_yards,
+                'user' => $user->id
+            );
+            return [
+                'user' => $userData,
+                'permissions' => array_values(array_unique($dataPermissions, SORT_REGULAR)),
+                'menu' => array_values(array_unique($menu, SORT_REGULAR)),
+                'roles' => $roles
+            ];
         }
 
         function logout(){

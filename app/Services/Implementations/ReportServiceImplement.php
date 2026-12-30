@@ -1,6 +1,7 @@
 <?php
     namespace App\Services\Implementations;
     use App\Services\Interfaces\ReportServiceInterface;
+    use App\Support\YardAccess;
     use Symfony\Component\HttpFoundation\Response;
     use App\Models\{ Ticket, Adjustment };
     use App\Validator\ZoneValidator;
@@ -247,6 +248,8 @@
 
         function yardStock(string $date){
             try{
+                // Un traslado se ve desde sus dos patios, pero en existencias cada patio suma solo lo suyo.
+                $yards = app(YardAccess::class)->limit();
                 $ticketsOut = $this->ticket::from('tickets as t')
                     ->select(
                         'y.id as yard',
@@ -258,6 +261,7 @@
                         DB::Raw('"TONELADA" as unit')
                     )
                     ->join('yards as y', 't.origin_yard', 'y.id')
+                    ->when($yards !== null, fn ($query) => $query->whereIn('t.origin_yard', $yards))
                     ->join('materials as m', 't.material', 'm.id')
                     ->where(function ($query) {
                         $query->where('type', 'D')
@@ -278,6 +282,7 @@
                         DB::Raw('"TONELADA" as unit')
                     )
                     ->join('yards as y', 't.destiny_yard', 'y.id')
+                    ->when($yards !== null, fn ($query) => $query->whereIn('t.destiny_yard', $yards))
                     ->join('materials as m', 't.material', 'm.id')
                     ->where(function ($query) {
                         $query->where('type', 'R')
@@ -301,8 +306,8 @@
                     ->join('materials as m', 'a.material', 'm.id')
                     ->where('a.date', '<=', $date)
                     ->where('m.unit', 'T')
-                    ->union($ticketsOut)
-                    ->union($ticketsIn);
+                    ->unionAll($ticketsOut)
+                    ->unionAll($ticketsIn);
                                     
                 $stocks = DB::table($adjustment)
                     ->select(

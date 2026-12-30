@@ -4,8 +4,7 @@
     interface ProductionServiceInterface
     {
         function list();
-        function create(array $production);
-        function update(array $production, int $id);
+        function update(array $data, int $id);
         function delete(int $id); 
         function get(int $id);
     }

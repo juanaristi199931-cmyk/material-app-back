@@ -1,6 +1,8 @@
 <?php
     namespace App\Services\Implementations;
     use App\Services\Interfaces\SynchronizationServiceInterface;
+    use App\Support\SettledTickets;
+    use App\Support\YardAccess;
     use Symfony\Component\HttpFoundation\Response;
     use App\Models\{
         Ticket,
@@ -43,6 +45,14 @@
                     'tu' => [],
                     'tc' => [],
                 ];
+                // Un tiquete ya guardado solo lo cambia o lo borra el patio que lo registró.
+                $savedIds = array_filter(array_column($data, 'id'));
+                foreach ($this->ticket::withoutGlobalScopes()->whereIn('id', $savedIds)->get() as $saved) {
+                    if (!app(YardAccess::class)->ownsTicket($saved)) {
+                        $arrayWarnings['tu'][] = 'El tiquete "'.($saved->referral_number ?? $saved->receipt_number).'" es de un patio que no tiene asignado';
+                    }
+                }
+                $settledIds = array_keys(app(SettledTickets::class)->find($savedIds));
                 //search for settled tickets to skip them in the delete
                 $ticketsToDelete = array_filter($data, function ($ticket) {
                     return $ticket['synchronized'] === 1 && $ticket['deleted'] === 1;
@@ -51,15 +61,12 @@
                     $ticketsToDeleteIds = array_column($ticketsToDelete, 'id');
                     $ticketsToSkip = array_merge($ticketsToSkip, $ticketsToDeleteIds);
                     $settledTicketsDelete = $this->ticket::select('id', 'type', 'referral_number', 'receipt_number')
-                        ->where(function($query) {
-                            $query->whereNotNull('freight_settlement');
-                            $query->orWhereNotNull('material_settlement');
-                        })
+                        ->whereIn('id', $settledIds)
                         ->whereIn('id', $ticketsToDeleteIds)
                         ->get();
                     if(count($settledTicketsDelete) > 0) {
                         $ticketIds = $settledTicketsDelete->pluck('id')->toArray();
-                        $ticketsToDelete = array_diff($ticketsToDeleteIds, $ticketIds);
+                        $ticketsToDelete = array_filter($ticketsToDelete, fn ($ticket) => !in_array($ticket['id'], $ticketIds));
                         foreach ($settledTicketsDelete as $ticketUpdate) {
                             $type = $ticketUpdate['type'];
                             $arrayWarnings['tds'][] = 'Tiquete de '.($type === 'D' ? 'despacho' : ($type === 'R' ? 'recepción' : ($type === 'C' ? 'compra' : 'venta'))). ' con número de '.($type === 'D' || $type === 'V' ? 'remisión' : 'recibo').' "'.($type === 'D' || $type === 'V' ? $ticketUpdate['referral_number'] : $ticketUpdate['receipt_number']).'"';
@@ -67,16 +74,13 @@
                     }
                 }
                 //search for settled tickets to skip them in the update
-                $ticketsToUpdate = array_filter($data, function ($ticket) {
-                    return $ticket['synchronized'] === 1 && $ticket['deleted'] === 0 && $ticket['id'] !== null;
+                $ticketsToUpdate = array_filter($data, function ($ticket) use ($ticketsToSkip) {
+                    return !empty($ticket['id']) && !in_array($ticket['id'], $ticketsToSkip);
                 });
                 if(count($ticketsToUpdate) > 0) {
                     $ticketsToUpdateIds = array_column($ticketsToUpdate, 'id');
                     $settledTicketsUpdate = $this->ticket::select('id', 'type', 'referral_number', 'receipt_number')
-                        ->where(function($query) {
-                            $query->whereNotNull('freight_settlement');
-                            $query->orWhereNotNull('material_settlement');
-                        })
+                        ->whereIn('id', $settledIds)
                         ->whereIn('id', $ticketsToUpdateIds)
                         ->get();
                     if(count($settledTicketsUpdate) > 0) {

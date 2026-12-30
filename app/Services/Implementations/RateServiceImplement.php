@@ -48,6 +48,7 @@ use Illuminate\Support\Facades\Log as FacadesLog;
                             ELSE dy.name
                         END) as destinyYard'
                     ),
+                    DB::Raw('COALESCE(m.name, "TODOS") as material'),
                     DB::Raw("DATE_FORMAT(r.created_at, '%d/%m/%Y') as creationDate")
                 )
                 ->leftJoin('yards as oy', 'r.origin_yard', '=', 'oy.id')
@@ -55,6 +56,7 @@ use Illuminate\Support\Facades\Log as FacadesLog;
                 ->leftJoin('thirds as ts', 'r.supplier', '=', 'ts.id')
                 ->leftJoin('thirds as tc', 'r.customer', '=', 'tc.id')
                 ->leftJoin('thirds as tcc', 'r.conveyor_company', '=', 'tcc.id')
+                ->leftJoin('materials as m', 'r.material', '=', 'm.id')
                 ->orderBy('r.created_at', 'desc')
                 ->get();
 

@@ -2,7 +2,7 @@
     namespace App\Services\Implementations;
     use App\Services\Interfaces\YardServiceInterface;
     use Symfony\Component\HttpFoundation\Response;
-    use App\Models\Yard;
+    use App\Models\{ Batterie, Flue, Yard };
     use App\Validator\YardValidator;
     use App\Traits\Commons;
     
@@ -22,7 +22,7 @@
             try {
                 $yards = explode(',', urldecode($yard));
                 $sql = $this->yard->from('yards as y')
-                ->select('y.id', 'y.name', 'y.code', 'y.active', 'z.name as zone', 'y.active as active')
+                ->select('y.id', 'y.name', 'y.code', 'y.active', 'z.name as zone', 'y.active as active', 'y.is_plant as isPlant')
                 ->join('zones as z', 'y.zone', 'z.id')
                 ->when($displayAll !== 1 && $getSpecific !== 1 , function ($query) use ($yards) {
                     return $query->where(function ($query) use ($yards) {
@@ -76,7 +76,8 @@
                     'zone' => $yard['zone'],
                     'longitude' => $yard['longitude'],
                     'latitude' => $yard['latitude'],
-                    'active' => $yard['active']
+                    'active' => $yard['active'],
+                    'is_plant' => $yard['isPlant'] ?? 0
                 ]);
                 return response()->json([
                     'message' => [
@@ -114,6 +115,18 @@
                     $sql->longitude = $yard['longitude'];
                     $sql->latitude = $yard['latitude'];
                     $sql->active = $yard['active'];
+                    $isPlant = $yard['isPlant'] ?? $sql->is_plant;
+                    if (!$isPlant && (Batterie::where('yard', $id)->exists() || Flue::where('yard', $id)->exists())) {
+                        return response()->json([
+                            'message' => [
+                                [
+                                    'text' => 'Advertencia al actualizar el patio',
+                                    'detail' => 'Tiene baterías, ductos o chimeneas: no puede dejar de ser planta'
+                                ]
+                            ]
+                        ], Response::HTTP_BAD_REQUEST);
+                    }
+                    $sql->is_plant = $isPlant;
                     $sql->save();
                     return response()->json([
                         'message' => [
@@ -196,7 +209,7 @@
                 $sql = $this->yard::select(
                                 'id', 'code', 'name',
                                 'zone', 'longitude', 'latitude',
-                                'active'
+                                'active', 'is_plant as isPlant'
                             )
                             ->where('id', $id)   
                             ->first();

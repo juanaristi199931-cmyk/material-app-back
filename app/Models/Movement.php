@@ -3,9 +3,12 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
+use App\Traits\LimitedByYard;
 
 class Movement extends Model
 {
+    use LimitedByYard;
+
     public $table = "movements";
 
     /**

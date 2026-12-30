@@ -1,6 +1,7 @@
 <?php
     namespace App\Validator;
     use Illuminate\Support\Facades\Validator;
+    use App\Support\YardAccess;
 
     class AdjustmentValidator{
 
@@ -9,7 +10,12 @@
         public function validate($data, $id){
             $this->data = $data;
             $this->data['id'] = $id;
-            return Validator::make($this->data, $this->rules(), $this->messages());            
+            return Validator::make($this->data, $this->rules(), $this->messages())->after(function ($validator) {
+                $error = empty($this->data['yard']) || app(YardAccess::class)->allows($this->data['yard']) ? null : 'El patio no está entre los asignados a su usuario';
+                if ($error) {
+                    $validator->errors()->add('assignedYard', $error);
+                }
+            });            
         }
 
         private function rules(){
