@@ -9,7 +9,7 @@ ini_set('memory_limit', '512M');
 
 // Soluciona problemas comunes en Hostinger
 if (!isset($_SERVER['HTTP_HOST'])) {
-    $_SERVER['HTTP_HOST'] = 'flamecol.com';
+    $_SERVER['HTTP_HOST'] = 'localhost';
 }
 /*
 |--------------------------------------------------------------------------
